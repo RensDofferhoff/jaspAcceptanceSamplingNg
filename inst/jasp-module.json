@@ -1,0 +1,18 @@
+{
+  "protocol_version": 2,
+  "runner": "r-ng",
+  "runtime": "r-ng",
+  "name": "jaspAcceptanceSamplingNg",
+  "package": "jaspAcceptanceSamplingNg",
+  "version": "0.1.0",
+  "minJaspVersion": "0.96.0",
+  "analyses": [
+    "CreateAttributePlan",
+    "AnalyzeAttributePlan",
+    "CreateVariablePlan",
+    "AnalyzeVariablePlan",
+    "DecideVariableLots",
+    "BayesianSampling",
+    "BayesianSSMforAS"
+  ]
+}

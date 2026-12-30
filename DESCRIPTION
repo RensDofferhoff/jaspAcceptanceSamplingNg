@@ -1,0 +1,63 @@
+Package: jaspAcceptanceSamplingNg
+Type: Package
+Title: NEO JASP Acceptance Sampling Module (R NG SDK)
+Version: 0.1.0
+Authors@R: person("JASP", "Team", email = "info@jasp-stats.org", role = c("aut", "cre"))
+Description: Complete R Next-Generation port of jaspAcceptanceSampling
+    (Create/Analyze Attribute Plans, Create/Analyze Variable Plans, Decide
+    Variable Lots, Bayesian Sampling, and Bayesian State-Space Sampling with
+    precompiled Stan models) featuring automatic content-addressed step caching,
+    Classic R CRAN/Stan statistical parity, D11 token hygiene, and interactive
+    theme-free Vega-Lite v6 plots.
+License: GPL (>= 3)
+Encoding: UTF-8
+NeedsCompilation: yes
+SystemRequirements: GNU make
+Depends:
+    R (>= 4.1.0)
+Imports:
+    abtest (>= 0.2.1),
+    AcceptanceSampling,
+    BayesFactor,
+    conting,
+    grDevices,
+    jaspBayesNg,
+    jaspGraphsNg,
+    jaspNg,
+    jaspStatsNg,
+    methods,
+    plyr,
+    Rcpp (>= 0.12.0),
+    RcppParallel (>= 5.0.1),
+    rstan (>= 2.32.7),
+    rstantools (>= 2.5.0),
+    stats,
+    stringr,
+    utils,
+    vcd,
+    vcdExtra
+LinkingTo:
+    BH (>= 1.66.0),
+    Rcpp (>= 0.12.0),
+    RcppEigen (>= 0.3.3.3.0),
+    RcppParallel (>= 5.0.1),
+    rstan (>= 2.32.7),
+    StanHeaders (>= 2.32.10)
+Suggests:
+    jsonlite,
+    testthat
+Config/testthat/edition: 3
+Collate:
+    'common.R'
+    'plots.R'
+    'stanmodels.R'
+    'attribute_plans.R'
+    'variable_plans.R'
+    'bayesian_sampling.R'
+    'bayesian_ssm.R'
+    'zzz.R'
+Remotes:
+    RensDofferhoff/jaspNg,
+    RensDofferhoff/jaspGraphsNg,
+    RensDofferhoff/jaspStatsNg,
+    RensDofferhoff/jaspBayesNg

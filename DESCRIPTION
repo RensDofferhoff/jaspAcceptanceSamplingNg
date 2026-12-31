@@ -20,22 +20,17 @@ Imports:
     AcceptanceSampling,
     BayesFactor,
     conting,
-    grDevices,
     jaspBayesNg,
     jaspGraphsNg,
     jaspNg,
     jaspStatsNg,
     methods,
-    plyr,
     Rcpp (>= 0.12.0),
     RcppParallel (>= 5.0.1),
     rstan (>= 2.32.7),
     rstantools (>= 2.5.0),
     stats,
-    stringr,
-    utils,
-    vcd,
-    vcdExtra
+    utils
 LinkingTo:
     BH (>= 1.66.0),
     Rcpp (>= 0.12.0),

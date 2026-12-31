@@ -33,7 +33,16 @@
     expected_suffix <- paste0("_", model_name, "_mod")
     module_candidates <- paste0("stan_fit4", model_name, "_mod")
 
-    reg <- tryCatch(getDLLRegisteredRoutines("jaspAcceptanceSamplingNg"), error = function(e) NULL)
+    dlls <- getLoadedDLLs()
+    dll_hits <- dlls[names(dlls) == "jaspAcceptanceSamplingNg"]
+    reg <- tryCatch(
+      if (length(dll_hits) > 0L) {
+        getDLLRegisteredRoutines(dll_hits[[length(dll_hits)]])
+      } else {
+        getDLLRegisteredRoutines("jaspAcceptanceSamplingNg")
+      },
+      error = function(e) NULL
+    )
     if (!is.null(reg) && !is.null(reg[[".Call"]])) {
       call_names <- names(reg[[".Call"]])
       boot_names <- grep("^_rcpp_module_boot_.*_mod$", call_names, value = TRUE)

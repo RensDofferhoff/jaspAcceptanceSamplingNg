@@ -7,41 +7,41 @@
 
 BayesianSSMforASOptions <- jaspNg::jasp_options(
   # Variable assignments
-  defect_count                       = jaspNg::opt_var(default = NULL),
-  sample_size                        = jaspNg::opt_var(default = NULL),
-  lot_size                           = jaspNg::opt_var(default = NULL),
-  lot_number                         = jaspNg::opt_var(default = NULL),
-  covariates                         = jaspNg::opt_vars(default = character(0)),
+  defect_count                        = jaspNg::opt_var(default = NULL),
+  sample_size                         = jaspNg::opt_var(default = NULL),
+  lot_size                            = jaspNg::opt_var(default = NULL),
+  lot_number                          = jaspNg::opt_var(default = NULL),
+  covariates                          = jaspNg::opt_vars(default = character(0)),
   # Quality levels & decision rule
-  settings_acceptable_quality_level  = jaspNg::opt_number(default = 0.05),
-  settings_rejectable_quality_level  = jaspNg::opt_number(default = 0.10),
-  settings_acceptance_threshold      = jaspNg::opt_number(default = 0.10),
-  settings_rejection_threshold       = jaspNg::opt_number(default = 0.05),
+  settings_acceptable_quality_level   = jaspNg::opt_number(default = 0.05),
+  settings_rejectable_quality_level   = jaspNg::opt_number(default = 0.10),
+  settings_acceptance_threshold       = jaspNg::opt_number(default = 0.10),
+  settings_rejection_threshold        = jaspNg::opt_number(default = 0.05),
   # Plots
-  plot_state_time_series             = jaspNg::opt_bool(default = TRUE),
-  plot_posterior_predictive          = jaspNg::opt_bool(default = TRUE),
-  plot_latest_defect_rate            = jaspNg::opt_bool(default = FALSE),
-  plot_predictor_coefficient         = jaspNg::opt_bool(default = FALSE),
+  plot_state_time_series              = jaspNg::opt_bool(default = TRUE),
+  plot_posterior_predictive           = jaspNg::opt_bool(default = TRUE),
+  plot_latest_defect_rate             = jaspNg::opt_bool(default = FALSE),
+  plot_predictor_coefficient          = jaspNg::opt_bool(default = FALSE),
   # Model priors
-  model_initial_baseline_alpha       = jaspNg::opt_number(default = 1.0),
-  model_initial_baseline_beta        = jaspNg::opt_number(default = 1.0),
-  model_innovation_prior_scale       = jaspNg::opt_number(default = 1.0),
-  model_predictor_cauchy_scale       = jaspNg::opt_number(default = 0.707),
+  model_initial_baseline_alpha        = jaspNg::opt_number(default = 1.0),
+  model_initial_baseline_beta         = jaspNg::opt_number(default = 1.0),
+  model_innovation_prior_scale        = jaspNg::opt_number(default = 1.0),
+  model_predictor_cauchy_scale        = jaspNg::opt_number(default = 0.707),
   # MCMC Diagnostics
-  mcmc_diagnostic_report             = jaspNg::opt_bool(default = FALSE),
-  mcmc_diagnostic_overview_table     = jaspNg::opt_bool(default = FALSE),
-  mcmc_diagnostic_overview_theta     = jaspNg::opt_bool(default = FALSE),
-  mcmc_diagnostic_overview_sigma     = jaspNg::opt_bool(default = FALSE),
+  mcmc_diagnostic_report              = jaspNg::opt_bool(default = FALSE),
+  mcmc_diagnostic_overview_table      = jaspNg::opt_bool(default = FALSE),
+  mcmc_diagnostic_overview_theta      = jaspNg::opt_bool(default = FALSE),
+  mcmc_diagnostic_overview_sigma      = jaspNg::opt_bool(default = FALSE),
   mcmc_diagnostic_overview_prediction = jaspNg::opt_bool(default = FALSE),
-  mcmc_diagnostic_overview_beta      = jaspNg::opt_bool(default = FALSE),
+  mcmc_diagnostic_overview_beta       = jaspNg::opt_bool(default = FALSE),
   # Advanced MCMC
-  advanced_mcmc_burnin               = jaspNg::opt_int(default = 2000L, min = 1L),
-  advanced_mcmc_samples              = jaspNg::opt_int(default = 5000L, min = 1L),
-  advanced_mcmc_chains               = jaspNg::opt_int(default = 3L, min = 1L),
-  advanced_mcmc_thinning             = jaspNg::opt_int(default = 1L, min = 1L),
-  advanced_mcmc_seed                 = jaspNg::opt_int(default = 1L, min = 1L),
-  advanced_mcmc_adapt_delta          = jaspNg::opt_number(default = 0.97),
-  advanced_mcmc_max_tree_depth       = jaspNg::opt_int(default = 15L, min = 1L)
+  advanced_mcmc_burnin                = jaspNg::opt_int(default = 2000L, min = 1L),
+  advanced_mcmc_samples               = jaspNg::opt_int(default = 5000L, min = 1L),
+  advanced_mcmc_chains                = jaspNg::opt_int(default = 3L, min = 1L),
+  advanced_mcmc_thinning              = jaspNg::opt_int(default = 1L, min = 1L),
+  advanced_mcmc_seed                  = jaspNg::opt_int(default = 1L, min = 1L),
+  advanced_mcmc_adapt_delta           = jaspNg::opt_number(default = 0.97),
+  advanced_mcmc_max_tree_depth        = jaspNg::opt_int(default = 15L, min = 1L)
 )
 
 # ── Mixture Initialization & Diagnostics Helpers (Classic Parity) ─────────────
@@ -60,26 +60,18 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
 
     regular <- log(0.95) + stats::pnorm(abs(eta) / sigma, lower.tail = FALSE, log.p = TRUE)
     broad <- log(0.05) + stats::pnorm(abs(eta) / sqrt(sigma^2 + 1.5^2), lower.tail = FALSE, log.p = TRUE)
-    log_tail <- pmax(regular, broad) + log1p(exp(pmin(regular, broad) - pmax(regular, broad)))
+    log_tail <- jaspBayesNg::jb_logaddexp(regular, broad)
     z_std <- sign(eta) * stats::qnorm(log_tail, lower.tail = FALSE, log.p = TRUE)
 
-    init <- list(
-      mu1       = stats::qlogis(theta1),
-      sigma_eta = sigma,
-      z_raw     = array(as.numeric(z_std), dim = length(z_std))
-    )
-    if (isTRUE(predictor)) {
-      init$beta_predictor <- array(rep(0, dat$K), dim = dat$K)
-    }
+    init <- list(mu1 = stats::qlogis(theta1), sigma_eta = sigma, z_raw = array(as.numeric(z_std), dim = length(z_std)))
+    if (isTRUE(predictor)) init$beta_predictor <- array(rep(0, dat$K), dim = dat$K)
     init
   })
 }
 
 .as_ssm_compute_diagnostics <- function(draws, sampler_params, max_treedepth,
                                         thin = 1L, expected_chains = dim(draws)[2L]) {
-  if (length(dim(draws)) != 3L) {
-    stop("Expected iterations by chains by parameters.", call. = FALSE)
-  }
+  if (length(dim(draws)) != 3L) stop("Expected iterations by chains by parameters.", call. = FALSE)
   n <- dim(draws)[1L]
   chains <- dim(draws)[2L]
   pnames <- dimnames(draws)[[3L]]
@@ -99,9 +91,7 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
     x <- matrix(as.numeric(draws[, , sampled[i]]), nrow = n, ncol = chains)
     parameters$nonfinite_draws[i] <- any(!is.finite(x))
     if (n < 6L || parameters$nonfinite_draws[i]) next
-    parameters$constant_chain[i] <- any(vapply(seq_len(chains), function(j) {
-      all(x[, j] == x[1L, j])
-    }, logical(1L)))
+    parameters$constant_chain[i] <- any(vapply(seq_len(chains), function(j) all(x[, j] == x[1L, j]), logical(1L)))
     if (parameters$constant_chain[i]) next
     if (chains > 1L) parameters$rhat[i] <- as.numeric(rstan::Rhat(x))
     parameters$ess_bulk[i] <- as.numeric(rstan::ess_bulk(x))
@@ -147,11 +137,10 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
   )
 }
 
-.as_ssm_extract_diagnostics <- function(stan_fit, lots, predictor, max_treedepth, thin, expected_chains) {
-  pars <- c("mu1", "sigma_eta", if (lots > 1L) "z_raw", if (predictor) "beta_predictor")
+.as_ssm_extract_diagnostics <- function(stan_fit, max_treedepth, thin, expected_chains) {
   sampler_params <- rstan::get_sampler_params(stan_fit, inc_warmup = FALSE)
   tryCatch({
-    draws <- rstan::extract(stan_fit, pars = pars, permuted = FALSE, inc_warmup = FALSE)
+    draws <- jaspBayesNg::jb_extract_draws_array(stan_fit)
     .as_ssm_compute_diagnostics(draws, sampler_params, max_treedepth, thin, expected_chains)
   }, error = function(e) list(error = conditionMessage(e)))
 }
@@ -164,9 +153,7 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
     return("Computational diagnostics could not be calculated. The posterior draws are retained, but computational reliability has not been assessed. Refit the analysis and inspect the sampler output.")
   }
 
-  d <- diagnostics
-  p <- d$parameters
-  s <- d$sampler
+  d <- diagnostics; p <- d$parameters; s <- d$sampler
   msgs <- character(0)
 
   if (d$chains != d$expected_chains) {
@@ -234,17 +221,9 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
   }
   if (!isTRUE(details) || is.null(diagnostics) || !is.null(diagnostics$error)) return(txt)
 
-  d <- diagnostics
-  p <- d$parameters
-  s <- d$sampler
-  fmt_num <- function(x, digits = 3L) {
-    if (length(x) != 1L || !is.finite(x)) return("Unavailable")
-    formatC(x, digits = digits, format = "f")
-  }
-  extreme <- function(x, fun) {
-    if (length(x) == 0L || any(!is.finite(x))) return(NA_real_)
-    fun(x)
-  }
+  d <- diagnostics; p <- d$parameters; s <- d$sampler
+  fmt_num <- function(x, digits = 3L) if (length(x) != 1L || !is.finite(x)) "Unavailable" else formatC(x, digits = digits, format = "f")
+  extreme <- function(x, fun) if (length(x) == 0L || any(!is.finite(x))) NA_real_ else fun(x)
   counts <- function(x) if (anyNA(x)) "Unavailable" else as.character(sum(x))
   bfmi <- vapply(seq_len(nrow(s)), function(i) sprintf("chain %d: %s", s$chain[i], fmt_num(s$bfmi[i])), character(1L))
 
@@ -260,13 +239,6 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
 }
 
 # ── Data Validation & Predictive PMF Helpers ──────────────────────────────────
-
-.as_ssm_count_limit <- function(proportion, lot_size) {
-  limit <- proportion * lot_size
-  int_lim <- round(limit)
-  tol <- 2 * .Machine$double.eps * abs(limit)
-  if (abs(limit - int_lim) <= tol) int_lim else limit
-}
 
 .as_ssm_validate_pmf <- function(pmf) {
   if (!is.data.frame(pmf) || !all(c("defects", "prob") %in% names(pmf)) || nrow(pmf) == 0L ||
@@ -301,8 +273,7 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
   ints <- as.integer(draws)
   support <- sort(unique(ints))
   probs <- tabulate(match(ints, support), nbins = length(support))
-  probs <- probs / sum(probs)
-  pmf <- data.frame(defects = support, prob = probs)
+  pmf <- data.frame(defects = support, prob = probs / sum(probs))
   .as_ssm_validate_pmf(pmf)
   pmf
 }
@@ -310,8 +281,7 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
 .as_ssm_pmf_median <- function(pmf) {
   .as_ssm_validate_pmf(pmf)
   idx <- which(cumsum(pmf$prob) >= 0.5)[1L]
-  if (is.na(idx)) return(NA_integer_)
-  as.integer(pmf$defects[idx])
+  if (is.na(idx)) NA_integer_ else as.integer(pmf$defects[idx])
 }
 
 .as_ssm_beta_labels <- function(parameters, cov_labels) {
@@ -329,23 +299,19 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
   if (nrow(df) == 0L) return(list(error = "The dataset is empty."))
 
   check_num <- function(raw, label, must_whole = FALSE, must_nonneg = FALSE, allow_ordinal_labels = FALSE) {
-    x <- raw
-    if (allow_ordinal_labels && (is.factor(x) || is.character(x))) {
-      ch <- as.character(x)
-      parsed <- suppressWarnings(as.numeric(ch))
-      if (any(is.na(ch) != is.na(parsed))) {
-        return(list(error = sprintf("%s must contain numeric values.", label)))
-      }
-      x <- parsed
-    } else if (is.factor(x) || is.character(x) || is.logical(x)) {
+    if (is.logical(raw) || is.complex(raw)) {
       return(list(error = sprintf("%s must contain numeric values.", label)))
     }
-    if (!is.numeric(x) || is.complex(x)) {
-      return(list(error = sprintf("%s must contain numeric values.", label)))
-    }
-    if (any(!is.finite(x))) {
-      return(list(error = sprintf("%s cannot contain missing or non-finite values.", label)))
-    }
+    chk <- jaspNg::jasp_coerce_numeric(
+      raw,
+      label                = label,
+      allow_ordinal_labels = allow_ordinal_labels,
+      allow_na             = FALSE,
+      allow_inf            = FALSE,
+      error_mode           = "list"
+    )
+    if (!isTRUE(chk$ok)) return(list(error = chk$error))
+    x <- chk$value
     if (isTRUE(must_whole) && any(x != floor(x))) {
       return(list(error = sprintf("%s must contain whole numbers only.", label)))
     }
@@ -355,7 +321,7 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
     if (isTRUE(must_whole) && any(x >= .Machine$integer.max)) {
       return(list(error = sprintf("%s must be smaller than %d for this analysis.", label, .Machine$integer.max)))
     }
-    list(error = NULL, value = as.numeric(x))
+    list(error = NULL, value = x)
   }
 
   y_chk <- check_num(df[[defect_col]], "Defect Count", must_whole = TRUE, must_nonneg = TRUE, allow_ordinal_labels = TRUE)
@@ -382,9 +348,7 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
   X_mat <- matrix(numeric(0), nrow = length(y_s), ncol = 0L)
 
   if (length(cov_cols) > 0L) {
-    if (anyDuplicated(cov_cols)) {
-      return(list(error = "Assign each covariate only once."))
-    }
+    if (anyDuplicated(cov_cols)) return(list(error = "Assign each covariate only once."))
     if (length(y_s) < 2L) {
       return(list(error = "At least two lots with varying predictor values are required when using the predictor model."))
     }
@@ -394,17 +358,14 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
       chk <- check_num(df[[cov_cols[i]]], sprintf("Covariate %s", lbl))
       if (!is.null(chk$error)) return(list(error = chk$error))
       v <- chk$value[ord]
-      if (length(unique(v)) < 2L) {
-        return(list(error = sprintf("Covariate %s must vary across lots.", lbl)))
-      }
-      sd_v <- stats::sd(v)
-      if (!is.finite(sd_v) || sd_v <= 0) {
+      if (length(unique(v)) < 2L) return(list(error = sprintf("Covariate %s must vary across lots.", lbl)))
+      ms <- jaspStatsNg::js_safe_mean_and_std(v)
+      if (!is.finite(ms$sd) || ms$sd <= 0) {
         return(list(error = sprintf("Covariate %s cannot be standardized numerically. Rescale its values and try again.", lbl)))
       }
-      raw_list[[i]] <- (v - mean(v)) / sd_v
+      raw_list[[i]] <- (v - ms$mean) / ms$sd
     }
-    X_mat <- do.call(cbind, raw_list)
-    dimnames(X_mat) <- NULL
+    X_mat <- unname(do.call(cbind, raw_list))
     if (any(!is.finite(X_mat))) {
       return(list(error = "The covariates cannot be standardized numerically. Rescale their values and try again."))
     }
@@ -413,22 +374,10 @@ BayesianSSMforASOptions <- jaspNg::jasp_options(
     }
   }
 
-  if (any(y_s > n_s)) {
-    return(list(error = "Observed defects cannot exceed the sample size for any lot."))
-  }
-  if (any(n_s > s_s)) {
-    return(list(error = "Sample size cannot exceed the lot size for any lot."))
-  }
+  if (any(y_s > n_s)) return(list(error = "Observed defects cannot exceed the sample size for any lot."))
+  if (any(n_s > s_s)) return(list(error = "Sample size cannot exceed the lot size for any lot."))
 
-  list(
-    error      = NULL,
-    y          = y_s,
-    n          = n_s,
-    s          = s_s,
-    t          = t_s,
-    X          = X_mat,
-    cov_labels = cov_labels
-  )
+  list(error = NULL, y = y_s, n = n_s, s = s_s, t = t_s, X = X_mat, cov_labels = cov_labels)
 }
 
 # ── Cached Stan MCMC Step (Pointer-Free Output for BLAKE3 CAS) ────────────────
@@ -438,11 +387,7 @@ step_ssm_fit <- jaspNg::jasp_step(cache = "auto") %jasp% function(
     prior_a, prior_b, prior_sigma_sd, prior_beta_scale,
     burnin, samples, chains, thinning, seed, adapt_delta, max_treedepth) {
   jaspNg::jasp_check_cancelled()
-  .as_with_null_device({
-    old_cores <- getOption("mc.cores")
-    options(mc.cores = 1L)
-    on.exit(options(mc.cores = old_cores), add = TRUE)
-
+  jaspNg::jasp_with_sandbox_guards({
     T_len <- length(y_int)
     K_dim <- if (is.matrix(X_mat)) ncol(X_mat) else 0L
     use_pred <- K_dim > 0L
@@ -472,9 +417,7 @@ step_ssm_fit <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       ctrl$max_treedepth <- as.integer(max_treedepth)
     }
 
-    model_name <- if (use_pred) "complex" else "simple"
-    model <- .as_get_stan_model(model_name)
-
+    model <- .as_get_stan_model(if (use_pred) "complex" else "simple")
     stan_fit <- suppressWarnings(rstan::sampling(
       object  = model,
       data    = stan_data,
@@ -507,26 +450,18 @@ step_ssm_fit <- jaspNg::jasp_step(cache = "auto") %jasp% function(
     sm_raw <- suppressWarnings(rstan::summary(stan_fit)$summary)
     sm_mat <- matrix(
       as.numeric(sm_raw),
-      nrow = nrow(sm_raw),
-      ncol = ncol(sm_raw),
+      nrow = nrow(sm_raw), ncol = ncol(sm_raw),
       dimnames = list(as.character(rownames(sm_raw)), as.character(colnames(sm_raw)))
     )
 
-    eff_td <- if (is.null(ctrl$max_treedepth)) 10L else ctrl$max_treedepth
     diag_res <- tryCatch(
-      .as_ssm_extract_diagnostics(stan_fit, T_len, use_pred, eff_td, as.integer(thinning), as.integer(chains)),
+      .as_ssm_extract_diagnostics(stan_fit, ctrl$max_treedepth %||% 10L, as.integer(thinning), as.integer(chains)),
       error = function(e) list(error = conditionMessage(e))
     )
 
     # Return strictly plain R objects (zero Stan S4 / externalptr objects in CAS!)
-    list(
-      theta       = theta,
-      y_pred      = y_pred,
-      beta_draws  = beta_draws,
-      summary     = sm_mat,
-      diagnostics = diag_res
-    )
-  })
+    list(theta = theta, y_pred = y_pred, beta_draws = beta_draws, summary = sm_mat, diagnostics = diag_res)
+  }, single_core = TRUE, null_device = TRUE)
 }
 
 # ── Exported Analysis ─────────────────────────────────────────────────────────
@@ -539,7 +474,7 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
   input_mode = "multi"
 ) %jasp% function(datasets, opts) {
   report <- jaspNg::jasp_report()
-  data <- .as_first_dataset(datasets)
+  data <- jaspNg::jasp_resolve_dataset(datasets)
 
   summary_cols <- list(
     jaspNg::jasp_col("t", "Lot Nr.", "string"),
@@ -550,39 +485,26 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
     jaspNg::jasp_col("decision", "Decision", "string")
   )
 
-  ready <- !.as_null_or_empty(opts$defect_count) &&
-    !.as_null_or_empty(opts$sample_size) &&
-    !.as_null_or_empty(opts$lot_size) &&
-    !.as_null_or_empty(opts$lot_number)
+  ready <- .as_has_var(opts$defect_count) && .as_has_var(opts$sample_size) &&
+    .as_has_var(opts$lot_size) && .as_has_var(opts$lot_number)
 
   if (!ready || is.null(data)) {
     report$table("summaryTable", "Posterior Summary (Current Lot)", columns = summary_cols, rows = list())
     return(report)
   }
 
-  cov_cols <- opts$covariates
-  cov_cols <- cov_cols[nzchar(cov_cols)]
+  cov_cols <- opts$covariates[nzchar(opts$covariates)]
   req_cols <- unique(c(opts$defect_count, opts$sample_size, opts$lot_size, opts$lot_number, cov_cols))
   missing_cols <- setdiff(req_cols, data$columns)
   if (length(missing_cols) > 0L) {
-    lbls <- vapply(missing_cols, function(c) jaspNg::jasp_decode(c), character(1L), USE.NAMES = FALSE)
-    report$callout(
-      "analysisError",
-      sprintf("The following assigned variables are missing from the dataset: %s.", paste(lbls, collapse = ", ")),
-      level = "error",
-      title = "Analysis Error"
-    )
+    lbls <- vapply(missing_cols, jaspNg::jasp_decode, character(1L), USE.NAMES = FALSE)
+    report$callout("analysisError", sprintf("The following assigned variables are missing from the dataset: %s.", paste(lbls, collapse = ", ")), level = "error", title = "Analysis Error")
     return(report)
   }
 
-  sub_view <- data$select(req_cols)
   prep <- .as_ssm_extract_and_validate(
-    sub_view,
-    opts$defect_count,
-    opts$sample_size,
-    opts$lot_size,
-    opts$lot_number,
-    cov_cols
+    data$select(req_cols),
+    opts$defect_count, opts$sample_size, opts$lot_size, opts$lot_number, cov_cols
   )
   if (!is.null(prep$error)) {
     report$callout("analysisError", prep$error, level = "error", title = "Analysis Error")
@@ -594,16 +516,17 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
   prior_sigma <- opts$model_innovation_prior_scale
   prior_beta <- opts$model_predictor_cauchy_scale
 
-  if (!is.finite(prior_a) || prior_a <= 0 || !is.finite(prior_b) || prior_b <= 0) {
-    report$callout("analysisError", "Initial Beta prior shapes must be finite and strictly positive.", level = "error", title = "Analysis Error")
-    return(report)
+  prior_err <- if (!is.finite(prior_a) || prior_a <= 0 || !is.finite(prior_b) || prior_b <= 0) {
+    "Initial Beta prior shapes must be finite and strictly positive."
+  } else if (!is.finite(prior_sigma) || prior_sigma <= 0) {
+    "Baseline innovation half-normal prior scale must be finite and strictly positive."
+  } else if (ncol(prep$X) > 0L && (!is.finite(prior_beta) || prior_beta <= 0)) {
+    "Predictor Cauchy prior scale must be finite and strictly positive."
+  } else {
+    NULL
   }
-  if (!is.finite(prior_sigma) || prior_sigma <= 0) {
-    report$callout("analysisError", "Baseline innovation half-normal prior scale must be finite and strictly positive.", level = "error", title = "Analysis Error")
-    return(report)
-  }
-  if (ncol(prep$X) > 0L && (!is.finite(prior_beta) || prior_beta <= 0)) {
-    report$callout("analysisError", "Predictor Cauchy prior scale must be finite and strictly positive.", level = "error", title = "Analysis Error")
+  if (!is.null(prior_err)) {
+    report$callout("analysisError", prior_err, level = "error", title = "Analysis Error")
     return(report)
   }
 
@@ -633,35 +556,23 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
   }
 
   T_len <- length(prep$y)
-  tT <- prep$t[T_len]
-  sT <- prep$s[T_len]
-  nT <- prep$n[T_len]
-  yT <- prep$y[T_len]
+  tT <- prep$t[T_len]; sT <- prep$s[T_len]; nT <- prep$n[T_len]; yT <- prep$y[T_len]
   y_pred <- fit$y_pred
 
-  pmf <- tryCatch(
-    .as_ssm_compute_predictive_pmf(y_pred, sT, nT, yT),
-    error = function(e) list(error = conditionMessage(e))
-  )
+  pmf <- tryCatch(.as_ssm_compute_predictive_pmf(y_pred, sT, nT, yT), error = function(e) list(error = conditionMessage(e)))
   if (is.list(pmf) && !is.data.frame(pmf) && !is.null(pmf$error)) {
     report$callout("analysisError", pmf$error, level = "error", title = "Analysis Error")
     return(report)
   }
 
-  # Diagnostics warnings upfront when full report is off
   diag_msgs <- .as_ssm_diagnostic_messages(fit$diagnostics)
   if (!isTRUE(opts$mcmc_diagnostic_report) && length(diag_msgs) > 0L) {
-    report$callout(
-      "samplerDiagnostics",
-      .as_ssm_diagnostic_markdown(fit$diagnostics, details = FALSE),
-      level = "warning",
-      title = "Sampling Warnings"
-    )
+    report$callout("samplerDiagnostics", .as_ssm_diagnostic_markdown(fit$diagnostics, details = FALSE), level = "warning", title = "Sampling Warnings")
   }
 
   # 1. Posterior Summary (Current Lot)
-  aql_lim <- .as_ssm_count_limit(opts$settings_acceptable_quality_level, sT)
-  rql_lim <- .as_ssm_count_limit(opts$settings_rejectable_quality_level, sT)
+  aql_lim <- .as_count_limit(opts$settings_acceptable_quality_level, sT)
+  rql_lim <- .as_count_limit(opts$settings_rejectable_quality_level, sT)
   mass_aql <- sum(y_pred < aql_lim) / length(y_pred)
   mass_rql <- sum(y_pred > rql_lim) / length(y_pred)
 
@@ -672,27 +583,17 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
 
   if (is.finite(mass_rql) && mass_rql < acc_thr) {
     decision <- "Consider to Accept"
-    dec_note <- sprintf(
-      "Acceptance is suggested because the posterior predictive probability that the lot's defect proportion exceeds the RQL is below the acceptance threshold of %s%%.",
-      acc_pct
-    )
+    dec_note <- sprintf("Acceptance is suggested because the posterior predictive probability that the lot's defect proportion exceeds the RQL is below the acceptance threshold of %s%%.", acc_pct)
   } else if (is.finite(mass_rql) && is.finite(mass_aql) && mass_rql > acc_thr && mass_aql < rej_thr) {
     decision <- "Consider to Reject"
-    dec_note <- sprintf(
-      "Rejection is suggested because the posterior predictive probability of exceeding the RQL is greater than %s%%, while the probability of falling below the AQL is less than %s%%.",
-      acc_pct, rej_pct
-    )
+    dec_note <- sprintf("Rejection is suggested because the posterior predictive probability of exceeding the RQL is greater than %s%%, while the probability of falling below the AQL is less than %s%%.", acc_pct, rej_pct)
   } else {
     decision <- "Consider to Continue"
-    dec_note <- sprintf(
-      "Further sampling is suggested because neither decision criterion is met at the selected thresholds: %s%% for acceptance and %s%% for rejection.",
-      acc_pct, rej_pct
-    )
+    dec_note <- sprintf("Further sampling is suggested because neither decision criterion is met at the selected thresholds: %s%% for acceptance and %s%% for rejection.", acc_pct, rej_pct)
   }
 
   report$table(
-    "summaryTable",
-    "Posterior Summary (Current Lot)",
+    "summaryTable", "Posterior Summary (Current Lot)",
     columns = summary_cols,
     rows = list(list(
       t        = format(tT, trim = TRUE, scientific = FALSE, digits = 15L),
@@ -710,27 +611,14 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
   if (K_dim > 0L) {
     beta <- fit$beta_draws
     if (!is.matrix(beta) || nrow(beta) == 0L || ncol(beta) != K_dim || any(!is.finite(beta))) {
-      report$callout(
-        "predictorSummaryError",
-        "Finite posterior draws for every predictor are required to summarize the coefficients. Inspect the sampling diagnostics.",
-        level = "warning",
-        title = "Predictor Coefficients"
-      )
+      report$callout("predictorSummaryError", "Finite posterior draws for every predictor are required to summarize the coefficients. Inspect the sampling diagnostics.", level = "warning", title = "Predictor Coefficients")
     } else {
       pred_rows <- lapply(seq_len(K_dim), function(i) {
-        col_v <- beta[, i]
-        qs <- stats::quantile(col_v, probs = c(0.025, 0.5, 0.975), names = FALSE)
-        list(
-          predictor = prep$cov_labels[i],
-          mean      = mean(col_v),
-          median    = qs[2L],
-          lower     = qs[1L],
-          upper     = qs[3L]
-        )
+        s <- jaspBayesNg::jb_summarize_posterior_draws(beta[, i], ci_level = 0.95, interval = "equal_tailed")
+        list(predictor = prep$cov_labels[i], mean = s$mean, median = s$median, lower = s$lower, upper = s$upper)
       })
       report$table(
-        "predictorSummary",
-        "Predictor Coefficients",
+        "predictorSummary", "Predictor Coefficients",
         columns = list(
           jaspNg::jasp_col("predictor", "Predictor", "string"),
           jaspNg::jasp_col("mean", "Mean", "number"),
@@ -739,9 +627,7 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
           jaspNg::jasp_col("upper", "Upper", "number", overtitle = "95% Credible Interval")
         ),
         rows = pred_rows,
-        footnotes = c(
-          "Coefficients describe the change in log-odds of a defect per one SD increase in the covariate, holding the latent baseline and other covariates fixed. Intervals are equal-tailed."
-        )
+        footnotes = c("Coefficients describe the change in log-odds of a defect per one SD increase in the covariate, holding the latent baseline and other covariates fixed. Intervals are equal-tailed.")
       )
     }
   }
@@ -749,75 +635,50 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
   # 3. Plots
   theta_pct <- fit$theta * 100
   if (isTRUE(opts$plot_state_time_series)) {
-    th_mean <- colMeans(theta_pct)
-    th_lo   <- apply(theta_pct, 2L, stats::quantile, probs = 0.025, names = FALSE)
-    th_hi   <- apply(theta_pct, 2L, stats::quantile, probs = 0.975, names = FALSE)
+    th_stats <- lapply(seq_len(ncol(theta_pct)), function(j) {
+      jaspBayesNg::jb_summarize_posterior_draws(theta_pct[, j], ci_level = 0.95, interval = "equal_tailed")
+    })
     report$plot(
-      "ssm_statePlot",
-      "Latent State Trajectory",
-      .as_plot_ssm_state(prep$t, th_mean, th_lo, th_hi),
+      "ssm_statePlot", "Latent State Trajectory",
+      .as_plot_ssm_state(
+        prep$t,
+        vapply(th_stats, `[[`, numeric(1L), "mean"),
+        vapply(th_stats, `[[`, numeric(1L), "lower"),
+        vapply(th_stats, `[[`, numeric(1L), "upper")
+      ),
       width = 600L, height = 380L
     )
   }
 
   if (isTRUE(opts$plot_posterior_predictive)) {
-    report$plot(
-      "predPlot",
-      "Posterior Predictive",
-      .as_plot_ssm_prediction(y_pred, pmf, aql_lim, rql_lim),
-      width = 520L, height = 380L
-    )
+    report$plot("predPlot", "Posterior Predictive",
+                .as_plot_ssm_prediction(y_pred, pmf, aql_lim, rql_lim),
+                width = 520L, height = 380L)
   }
 
   if (isTRUE(opts$plot_latest_defect_rate)) {
     th_last <- as.numeric(theta_pct[, ncol(theta_pct)])
     if (length(th_last) < 2L || any(!is.finite(th_last))) {
-      report$callout(
-        "postDistError",
-        "Finite posterior draws are required to plot the defect-rate density. Inspect the sampling diagnostics.",
-        level = "warning",
-        title = "Posterior Defect Rate"
-      )
+      report$callout("postDistError", "Finite posterior draws are required to plot the defect-rate density. Inspect the sampling diagnostics.", level = "warning", title = "Posterior Defect Rate")
     } else if (all(th_last == th_last[1L])) {
-      report$callout(
-        "postDistError",
-        "The posterior defect-rate draws have no variation, so a density cannot be estimated. Inspect the sampling diagnostics.",
-        level = "warning",
-        title = "Posterior Defect Rate"
-      )
+      report$callout("postDistError", "The posterior defect-rate draws have no variation, so a density cannot be estimated. Inspect the sampling diagnostics.", level = "warning", title = "Posterior Defect Rate")
     } else {
-      report$plot(
-        "postDist",
-        "Posterior Defect Rate",
-        .as_plot_ssm_latest_defect_rate(th_last),
-        width = 500L, height = 380L
-      )
+      report$plot("postDist", "Posterior Defect Rate",
+                  .as_plot_ssm_latest_defect_rate(th_last),
+                  width = 500L, height = 380L)
     }
   }
 
   if (K_dim > 0L && isTRUE(opts$plot_predictor_coefficient)) {
     beta <- fit$beta_draws
     if (!is.matrix(beta) || nrow(beta) < 2L || ncol(beta) != K_dim || any(!is.finite(beta))) {
-      report$callout(
-        "betaPlotError",
-        "Finite posterior draws for every predictor are required to plot the coefficients. Inspect the sampling diagnostics.",
-        level = "warning",
-        title = "Predictor Coefficients"
-      )
+      report$callout("betaPlotError", "Finite posterior draws for every predictor are required to plot the coefficients. Inspect the sampling diagnostics.", level = "warning", title = "Predictor Coefficients")
     } else if (any(vapply(seq_len(K_dim), function(i) all(beta[, i] == beta[1L, i]), logical(1L)))) {
-      report$callout(
-        "betaPlotError",
-        "The posterior draws for one or more predictor coefficients have no variation, so their densities cannot be estimated. Inspect the sampling diagnostics.",
-        level = "warning",
-        title = "Predictor Coefficients"
-      )
+      report$callout("betaPlotError", "The posterior draws for one or more predictor coefficients have no variation, so their densities cannot be estimated. Inspect the sampling diagnostics.", level = "warning", title = "Predictor Coefficients")
     } else {
-      report$plot(
-        "betaPlot",
-        "Predictor Coefficients",
-        .as_plot_ssm_beta_coefficients(beta, prep$cov_labels),
-        width = 500L, height = as.integer(280L * K_dim)
-      )
+      report$plot("betaPlot", "Predictor Coefficients",
+                  .as_plot_ssm_beta_coefficients(beta, prep$cov_labels),
+                  width = 500L, height = as.integer(280L * K_dim))
     }
   }
 
@@ -835,42 +696,19 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
   if (isTRUE(opts$mcmc_diagnostic_overview_table)) {
     sm <- fit$summary
     all_names <- rownames(sm)
-    pars <- character(0)
-    if (isTRUE(opts$mcmc_diagnostic_overview_theta)) {
-      pars <- c(pars, grep("^theta\\[", all_names, value = TRUE))
-    }
-    if (isTRUE(opts$mcmc_diagnostic_overview_sigma) && "sigma_eta" %in% all_names) {
-      pars <- c(pars, "sigma_eta")
-    }
-    if (isTRUE(opts$mcmc_diagnostic_overview_prediction) && "y_pred" %in% all_names) {
-      pars <- c(pars, "y_pred")
-    }
-    if (K_dim > 0L && isTRUE(opts$mcmc_diagnostic_overview_beta)) {
-      pars <- c(pars, grep("^beta_predictor\\[[0-9]+\\]$", all_names, value = TRUE))
-    }
+    pars <- c(
+      if (isTRUE(opts$mcmc_diagnostic_overview_theta)) grep("^theta\\[", all_names, value = TRUE),
+      if (isTRUE(opts$mcmc_diagnostic_overview_sigma) && "sigma_eta" %in% all_names) "sigma_eta",
+      if (isTRUE(opts$mcmc_diagnostic_overview_prediction) && "y_pred" %in% all_names) "y_pred",
+      if (K_dim > 0L && isTRUE(opts$mcmc_diagnostic_overview_beta)) grep("^beta_predictor\\[[0-9]+\\]$", all_names, value = TRUE)
+    )
 
     if (length(pars) == 0L) {
-      report$callout(
-        "mcmcSummaryError",
-        "No parameters selected for the MCMC diagnostics table.",
-        level = "warning",
-        title = "MCMC Diagnostics"
-      )
+      report$callout("mcmcSummaryError", "No parameters selected for the MCMC diagnostics table.", level = "warning", title = "MCMC Diagnostics")
     } else {
       sm_sel <- sm[pars, , drop = FALSE]
-      par_lbls <- .as_ssm_beta_labels(rownames(sm_sel), prep$cov_labels)
-      m_rows <- lapply(seq_len(nrow(sm_sel)), function(i) {
-        list(
-          parameter = par_lbls[i],
-          mean      = as.numeric(sm_sel[i, "mean"]),
-          sd        = as.numeric(sm_sel[i, "sd"]),
-          n_eff     = as.numeric(sm_sel[i, "n_eff"]),
-          Rhat      = as.numeric(sm_sel[i, "Rhat"])
-        )
-      })
       report$table(
-        "mcmcSummary",
-        "MCMC Diagnostics",
+        "mcmcSummary", "MCMC Diagnostics",
         columns = list(
           jaspNg::jasp_col("parameter", "Parameter", "string"),
           jaspNg::jasp_col("mean", "Mean", "number"),
@@ -878,10 +716,15 @@ BayesianSSMforAS <- jaspNg::jasp_analysis(
           jaspNg::jasp_col("n_eff", "ESS", "number"),
           jaspNg::jasp_col("Rhat", "R-hat", "number")
         ),
-        rows = m_rows,
-        footnotes = c(
-          "ESS and R-hat are RStan's traditional raw-draw ESS and split R-hat summaries. The automatic computational checks use rank-normalized split R-hat and bulk/tail ESS for all sampled parameters. Diagnostics can be undefined for constant generated quantities, such as predicted defects after complete inspection."
-        )
+        rows = jaspNg::jasp_df_to_rows(data.frame(
+          parameter = .as_ssm_beta_labels(rownames(sm_sel), prep$cov_labels),
+          mean      = as.numeric(sm_sel[, "mean"]),
+          sd        = as.numeric(sm_sel[, "sd"]),
+          n_eff     = as.numeric(sm_sel[, "n_eff"]),
+          Rhat      = as.numeric(sm_sel[, "Rhat"]),
+          stringsAsFactors = FALSE
+        )),
+        footnotes = c("ESS and R-hat are RStan's traditional raw-draw ESS and split R-hat summaries. The automatic computational checks use rank-normalized split R-hat and bulk/tail ESS for all sampled parameters. Diagnostics can be undefined for constant generated quantities, such as predicted defects after complete inspection.")
       )
     }
   }

@@ -75,37 +75,28 @@ AnalyzeAttributePlanOptions <- jaspNg::jasp_options(
 step_create_attribute_plan <- jaspNg::jasp_step(cache = "auto") %jasp% function(
     lot_size, aql, rql, producer_risk, consumer_risk,
     pd_from, pd_to, pd_step, distribution) {
-  .as_with_null_device({
-    err <- .as_check_hypergeom(pd_from, pd_to, pd_step, distribution, lot_size, aql = aql, rql = rql)
+  jaspNg::jasp_with_sandbox_guards({
+    err <- .as_check_hypergeom(pd_from, pd_to, pd_step, distribution, lot_size, aql = aql, rql = rql) %||%
+      .as_check_risk_points(aql, rql, producer_risk, consumer_risk)
     if (!is.null(err)) return(list(error = err))
 
-    if (!is.finite(aql) || !is.finite(rql) || aql >= rql) {
-      return(list(error = "AQL (Acceptable Quality Level) value should be lower than RQL (Rejectable Quality Level) value."))
-    }
-    prp_pa <- 1 - producer_risk
-    crp_pa <- consumer_risk
-    if (!is.finite(prp_pa) || !is.finite(crp_pa) || prp_pa <= crp_pa) {
-      return(list(error = "1 - \u03B1 (producer's risk) has to be greater than \u03B2 (consumer's risk)."))
-    }
-
-    pd <- .as_make_pd_grid(pd_from, pd_to, pd_step)
-    pd <- sort(unique(c(pd, aql, rql)))
+    pd <- sort(unique(c(.as_make_pd_grid(pd_from, pd_to, pd_step), aql, rql)))
     dist <- .as_sampling_dist_type(distribution)
+    prp <- c(aql, 1 - producer_risk)
+    crp <- c(rql, consumer_risk)
 
     plan_vals <- tryCatch({
       if (dist == "hypergeom") {
-        AcceptanceSampling::find.plan(PRP = c(aql, prp_pa), CRP = c(rql, crp_pa), type = dist, N = lot_size)
+        AcceptanceSampling::find.plan(PRP = prp, CRP = crp, type = dist, N = lot_size)
       } else {
-        AcceptanceSampling::find.plan(PRP = c(aql, prp_pa), CRP = c(rql, crp_pa), type = dist)
+        AcceptanceSampling::find.plan(PRP = prp, CRP = crp, type = dist)
       }
     }, error = function(e) list(error = conditionMessage(e)))
-
     if (!is.null(plan_vals$error)) return(list(error = plan_vals$error))
 
     n <- as.integer(plan_vals$n)
     c_num <- as.integer(plan_vals$c)
     r_num <- as.integer(plan_vals$r)
-
     if (n > lot_size) {
       return(list(error = sprintf(
         "The generated sample size (%d) exceeds the lot size (%d). Review the plan settings or sampling design.",
@@ -113,28 +104,13 @@ step_create_attribute_plan <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       )))
     }
 
-    oc <- tryCatch({
-      if (dist == "hypergeom") {
-        AcceptanceSampling::OC2c(N = lot_size, n = n, c = c_num, r = r_num, type = dist, pd = pd)
-      } else {
-        AcceptanceSampling::OC2c(n = n, c = c_num, r = r_num, type = dist, pd = pd)
-      }
-    }, error = function(e) list(error = conditionMessage(e)))
-
+    oc <- .as_eval_oc2c(dist, lot_size, n, c_num, r_num, pd)
     if (is.list(oc) && !is.null(oc$error)) return(list(error = oc$error))
 
     df_plan <- stats::na.omit(data.frame(PD = as.numeric(pd), PA = as.numeric(oc@paccept)))
-    if (nrow(df_plan) == 0L) {
-      return(list(error = "No valid values found in the plan. Check the inputs."))
-    }
+    if (nrow(df_plan) == 0L) return(list(error = "No valid values found in the plan. Check the inputs."))
 
-    pa_aql <- df_plan$PA[which.min(abs(df_plan$PD - aql))]
-    pa_rql <- df_plan$PA[which.min(abs(df_plan$PD - rql))]
-
-    curves <- .as_compute_rectification_curves(
-      pd = df_plan$PD, pa = df_plan$PA, N = lot_size, n = n, is_multiple = FALSE
-    )
-
+    curves <- .as_compute_rectification_curves(pd = df_plan$PD, pa = df_plan$PA, N = lot_size, n = n)
     list(
       error  = NULL,
       n      = n,
@@ -142,8 +118,8 @@ step_create_attribute_plan <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       r      = r_num,
       aql    = aql,
       rql    = rql,
-      pa_aql = as.numeric(pa_aql),
-      pa_rql = as.numeric(pa_rql),
+      pa_aql = as.numeric(df_plan$PA[which.min(abs(df_plan$PD - aql))]),
+      pa_rql = as.numeric(df_plan$PA[which.min(abs(df_plan$PD - rql))]),
       pd     = as.numeric(df_plan$PD),
       pa     = as.numeric(df_plan$PA),
       aoq    = as.numeric(curves$aoq),
@@ -157,15 +133,13 @@ step_analyze_attribute_plan <- jaspNg::jasp_step(cache = "auto") %jasp% function
     pd_from, pd_to, pd_step,
     do_assess, aql, rql, producer_risk, consumer_risk,
     is_multiple) {
-  .as_with_null_device({
+  jaspNg::jasp_with_sandbox_guards({
     err <- if (isTRUE(is_multiple)) {
       .as_check_errors_multiple_plan(lot_size, n_vec, c_vec, r_vec)
     } else {
       .as_check_errors_single_plan(lot_size, n_vec[1L], c_vec[1L], r_vec[1L])
     }
-    if (!is.null(err)) return(list(error = err))
-
-    err <- .as_check_hypergeom(
+    err <- err %||% .as_check_hypergeom(
       pd_from, pd_to, pd_step, distribution, lot_size,
       aql = if (isTRUE(do_assess)) aql else NULL,
       rql = if (isTRUE(do_assess)) rql else NULL
@@ -173,78 +147,25 @@ step_analyze_attribute_plan <- jaspNg::jasp_step(cache = "auto") %jasp% function
     if (!is.null(err)) return(list(error = err))
 
     pd <- .as_make_pd_grid(pd_from, pd_to, pd_step)
-    if (isTRUE(do_assess)) {
-      pd <- sort(unique(c(pd, aql, rql)))
-    }
-    if (length(pd) <= 1L) {
-      pd <- sort(unique(c(pd, 0, 1)))
-    }
+    if (isTRUE(do_assess)) pd <- sort(unique(c(pd, aql, rql)))
+    if (length(pd) <= 1L) pd <- sort(unique(c(pd, 0, 1)))
 
     dist <- .as_sampling_dist_type(distribution)
-    oc <- tryCatch({
-      if (dist == "hypergeom") {
-        AcceptanceSampling::OC2c(N = lot_size, n = n_vec, c = c_vec, r = r_vec, type = dist, pd = pd)
-      } else {
-        AcceptanceSampling::OC2c(n = n_vec, c = c_vec, r = r_vec, type = dist, pd = pd)
-      }
-    }, error = function(e) list(error = conditionMessage(e)))
-
+    oc <- .as_eval_oc2c(dist, lot_size, n_vec, c_vec, r_vec, pd)
     if (is.list(oc) && !is.null(oc$error)) return(list(error = oc$error))
 
     df_plan <- stats::na.omit(data.frame(PD = as.numeric(oc@pd), PA = as.numeric(oc@paccept)))
-    if (nrow(df_plan) == 0L) {
-      return(list(error = "No valid values found in the plan. Check the inputs."))
-    }
+    if (nrow(df_plan) == 0L) return(list(error = "No valid values found in the plan. Check the inputs."))
 
-    assess_res <- NULL
-    if (isTRUE(do_assess)) {
-      prp_req <- 1 - producer_risk
-      crp_req <- consumer_risk
-      if (!is.finite(aql) || !is.finite(rql) || aql >= rql) {
-        assess_res <- list(error = "AQL (Acceptable Quality Level) value should be lower than RQL (Rejectable Quality Level) value.")
-      } else if (!is.finite(prp_req) || !is.finite(crp_req) || prp_req <= crp_req) {
-        assess_res <- list(error = "1 - \u03B1 (producer's risk) has to be greater than \u03B2 (consumer's risk).")
-      } else {
-        a_out <- suppressWarnings(AcceptanceSampling::assess(oc, PRP = c(aql, prp_req), CRP = c(rql, crp_req), print = FALSE))
-        prp_act <- as.numeric(a_out$PRP[3L])
-        crp_act <- as.numeric(a_out$CRP[3L])
-        expl <- NULL
-        if (!isTRUE(a_out$OK)) {
-          if (prp_act < prp_req) {
-            expl <- sprintf(
-              "Probability of acceptance (%.3f) at AQL (%.3f) is **lower** than the required probability of acceptance (%.3f) at AQL.",
-              prp_act, aql, prp_req
-            )
-          } else if (crp_act > crp_req) {
-            expl <- sprintf(
-              "Probability of acceptance (%.3f) at RQL (%.3f) is **higher** than the required probability of acceptance (%.3f) at RQL.",
-              crp_act, rql, crp_req
-            )
-          }
-        }
-        assess_res <- list(
-          error       = NULL,
-          ok          = isTRUE(a_out$OK),
-          aql         = aql,
-          rql         = rql,
-          prp_req     = prp_req,
-          prp_act     = prp_act,
-          crp_req     = crp_req,
-          crp_act     = crp_act,
-          explanation = expl
-        )
-      }
+    assess_res <- if (isTRUE(do_assess)) {
+      .as_assess_plan(oc, aql, rql, producer_risk, consumer_risk)
+    } else {
+      NULL
     }
 
     curves <- .as_compute_rectification_curves(
-      pd          = df_plan$PD,
-      pa          = df_plan$PA,
-      N           = lot_size,
-      n           = n_vec,
-      c_num       = c_vec,
-      r_num       = r_vec,
-      dist        = dist,
-      is_multiple = is_multiple
+      pd = df_plan$PD, pa = df_plan$PA, N = lot_size,
+      n = n_vec, c_num = c_vec, r_num = r_vec, dist = dist, is_multiple = is_multiple
     )
 
     list(
@@ -284,7 +205,6 @@ CreateAttributePlan <- jaspNg::jasp_analysis(
     pd_step       = opts$proportion_nonconforming_step,
     distribution  = opts$distribution
   )
-
   if (!is.null(res$error)) {
     report$callout("plan_error", res$error, level = "error", title = "Create Attribute Plan")
     return(report)
@@ -326,44 +246,13 @@ CreateAttributePlan <- jaspNg::jasp_analysis(
     )
   )
 
-  if (isTRUE(opts$summary_table)) {
-    .as_emit_summary_table(report, "", res$pd, res$pa)
-  }
-
-  if (isTRUE(opts$operating_characteristic_curve)) {
-    spec <- .as_plot_plan_curve(
-      res$pd, res$pa,
-      x_title = "Proportion Non-conforming",
-      y_title = "Probability of Acceptance",
-      y_zero  = FALSE
-    )
-    report$plot("ocCurve", "OC (Operating Characteristics) Curve", spec)
-  }
-
-  if (isTRUE(opts$average_outgoing_quality_curve)) {
-    aoql <- max(res$aoq, na.rm = TRUE)
-    spec <- .as_plot_plan_curve(
-      res$pd, res$aoq,
-      x_title     = "(Incoming) Proportion Non-conforming",
-      y_title     = "Average Outgoing Quality",
-      hline_y     = aoql,
-      hline_label = sprintf("AOQL: %.3g", aoql),
-      y_zero      = TRUE,
-      y_domain    = c(0, max(1e-9, aoql * 1.2))
-    )
-    report$plot("aoqCurve", "AOQ (Average Outgoing Quality) Curve", spec)
-  }
-
-  if (isTRUE(opts$average_total_inspection_curve)) {
-    spec <- .as_plot_plan_curve(
-      round(res$pd, 3L), round(res$ati, 3L),
-      x_title = "Proportion Non-conforming",
-      y_title = "Average Total Inspection",
-      y_zero  = FALSE
-    )
-    report$plot("atiCurve", "ATI (Average Total Inspection) Curve", spec)
-  }
-
+  .as_emit_plan_outputs(
+    report, "", res,
+    show_summary = opts$summary_table,
+    show_oc      = opts$operating_characteristic_curve,
+    show_aoq     = opts$average_outgoing_quality_curve,
+    show_ati     = opts$average_total_inspection_curve
+  )
   report
 }
 
@@ -379,12 +268,7 @@ AnalyzeAttributePlan <- jaspNg::jasp_analysis(
   # 1. Single Sampling Plan
   if (!is.null(opts$single_plan_sample_size) && opts$single_plan_sample_size > 0L &&
       !is.null(opts$single_plan_acceptance_number) && opts$single_plan_acceptance_number >= 0L) {
-    single_r <- if (is.null(opts$single_plan_rejection_number)) {
-      as.integer(opts$single_plan_acceptance_number) + 1L
-    } else {
-      as.integer(opts$single_plan_rejection_number)
-    }
-
+    single_r <- as.integer(opts$single_plan_rejection_number %||% (opts$single_plan_acceptance_number + 1L))
     s_res <- step_analyze_attribute_plan(
       lot_size      = opts$single_plan_lot_size,
       n_vec         = as.integer(opts$single_plan_sample_size),
@@ -418,46 +302,19 @@ AnalyzeAttributePlan <- jaspNg::jasp_analysis(
           list(metric = "Acceptance Number", value = s_res$c[1L])
         )
       )
-
-      assess_ok <- TRUE
-      if (isTRUE(opts$single_plan_assessment) && !is.null(s_res$assess)) {
-        assess_ok <- .as_emit_assessment(s_rep, "single_", s_res$assess)
+      assess_ok <- if (isTRUE(opts$single_plan_assessment) && !is.null(s_res$assess)) {
+        .as_emit_assessment(s_rep, "single_", s_res$assess)
+      } else {
+        TRUE
       }
-
       if (assess_ok) {
-        if (isTRUE(opts$single_plan_summary_table)) {
-          .as_emit_summary_table(s_rep, "single_", s_res$pd, s_res$pa)
-        }
-        if (isTRUE(opts$single_plan_operating_characteristic_curve)) {
-          s_rep$plot(
-            "single_ocCurve",
-            "OC (Operating Characteristics) Curve",
-            .as_plot_plan_curve(s_res$pd, s_res$pa,
-                                x_title = "Proportion Non-conforming",
-                                y_title = "Probability of Acceptance")
-          )
-        }
-        if (isTRUE(opts$single_plan_average_outgoing_quality_curve)) {
-          aoql <- max(s_res$aoq, na.rm = TRUE)
-          s_rep$plot(
-            "single_aoqCurve",
-            "AOQ (Average Outgoing Quality) Curve",
-            .as_plot_plan_curve(s_res$pd, s_res$aoq,
-                                x_title = "(Incoming) Proportion Non-conforming",
-                                y_title = "Average Outgoing Quality",
-                                hline_y = aoql, hline_label = sprintf("AOQL: %.3g", aoql),
-                                y_zero = TRUE, y_domain = c(0, max(1e-9, aoql * 1.2)))
-          )
-        }
-        if (isTRUE(opts$single_plan_average_total_inspection_curve)) {
-          s_rep$plot(
-            "single_atiCurve",
-            "ATI (Average Total Inspection) Curve",
-            .as_plot_plan_curve(round(s_res$pd, 3L), round(s_res$ati, 3L),
-                                x_title = "Proportion Non-conforming",
-                                y_title = "Average Total Inspection")
-          )
-        }
+        .as_emit_plan_outputs(
+          s_rep, "single_", s_res,
+          show_summary = opts$single_plan_summary_table,
+          show_oc      = opts$single_plan_operating_characteristic_curve,
+          show_aoq     = opts$single_plan_average_outgoing_quality_curve,
+          show_ati     = opts$single_plan_average_total_inspection_curve
+        )
       }
     }
     report$section("singleContainer", "Single Sampling Plan", s_rep$to_document()$nodes)
@@ -491,16 +348,6 @@ AnalyzeAttributePlan <- jaspNg::jasp_analysis(
     if (!is.null(m_res$error)) {
       m_rep$callout("mult_error", m_res$error, level = "error", title = "Multiple Sampling Plan")
     } else {
-      cum_n <- cumsum(m_res$n)
-      stage_rows <- lapply(seq_along(m_res$n), function(i) {
-        list(
-          sample = as.integer(i),
-          n      = m_res$n[i],
-          cum_n  = cum_n[i],
-          c      = m_res$c[i],
-          r      = m_res$r[i]
-        )
-      })
       m_rep$table(
         "mult_plan_table",
         "Acceptance Sampling Plan",
@@ -511,57 +358,28 @@ AnalyzeAttributePlan <- jaspNg::jasp_analysis(
           jaspNg::jasp_col("c", "Acc. Number", "int"),
           jaspNg::jasp_col("r", "Rej. Number", "int")
         ),
-        rows = stage_rows
+        rows = jaspNg::jasp_df_to_rows(data.frame(
+          sample = seq_along(m_res$n),
+          n      = m_res$n,
+          cum_n  = as.integer(cumsum(m_res$n)),
+          c      = m_res$c,
+          r      = m_res$r
+        ))
       )
-
-      assess_ok <- TRUE
-      if (isTRUE(opts$multiple_plan_assessment) && !is.null(m_res$assess)) {
-        assess_ok <- .as_emit_assessment(m_rep, "mult_", m_res$assess)
+      assess_ok <- if (isTRUE(opts$multiple_plan_assessment) && !is.null(m_res$assess)) {
+        .as_emit_assessment(m_rep, "mult_", m_res$assess)
+      } else {
+        TRUE
       }
-
       if (assess_ok) {
-        if (isTRUE(opts$multiple_plan_summary_table)) {
-          .as_emit_summary_table(m_rep, "mult_", m_res$pd, m_res$pa)
-        }
-        if (isTRUE(opts$multiple_plan_operating_characteristic_curve)) {
-          m_rep$plot(
-            "mult_ocCurve",
-            "OC (Operating Characteristics) Curve",
-            .as_plot_plan_curve(m_res$pd, m_res$pa,
-                                x_title = "Proportion Non-conforming",
-                                y_title = "Probability of Acceptance")
-          )
-        }
-        if (isTRUE(opts$multiple_plan_average_outgoing_quality_curve)) {
-          aoql <- max(m_res$aoq, na.rm = TRUE)
-          m_rep$plot(
-            "mult_aoqCurve",
-            "AOQ (Average Outgoing Quality) Curve",
-            .as_plot_plan_curve(m_res$pd, m_res$aoq,
-                                x_title = "(Incoming) Proportion Non-conforming",
-                                y_title = "Average Outgoing Quality",
-                                hline_y = aoql, hline_label = sprintf("AOQL: %.3g", aoql),
-                                y_zero = TRUE, y_domain = c(0, max(1e-9, aoql * 1.2)))
-          )
-        }
-        if (isTRUE(opts$multiple_plan_average_total_inspection_curve)) {
-          m_rep$plot(
-            "mult_atiCurve",
-            "ATI (Average Total Inspection) Curve",
-            .as_plot_plan_curve(round(m_res$pd, 3L), round(m_res$ati, 3L),
-                                x_title = "Proportion Non-conforming",
-                                y_title = "Average Total Inspection")
-          )
-        }
-        if (isTRUE(opts$multiple_plan_average_sample_number_curve) && !is.null(m_res$asn)) {
-          m_rep$plot(
-            "mult_asnCurve",
-            "ASN (Average Sample Number) Curve",
-            .as_plot_plan_curve(round(m_res$pd, 3L), round(m_res$asn, 3L),
-                                x_title = "Proportion Non-conforming",
-                                y_title = "Average Sample Number")
-          )
-        }
+        .as_emit_plan_outputs(
+          m_rep, "mult_", m_res,
+          show_summary = opts$multiple_plan_summary_table,
+          show_oc      = opts$multiple_plan_operating_characteristic_curve,
+          show_aoq     = opts$multiple_plan_average_outgoing_quality_curve,
+          show_ati     = opts$multiple_plan_average_total_inspection_curve,
+          show_asn     = opts$multiple_plan_average_sample_number_curve
+        )
       }
     }
     report$section("multContainer", "Multiple Sampling Plan", m_rep$to_document()$nodes)

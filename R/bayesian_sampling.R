@@ -6,34 +6,34 @@
 
 BayesianSamplingOptions <- jaspNg::jasp_options(
   # 1. Planning
-  planning_acceptable_quality_level           = jaspNg::opt_number(default = 0.05),
-  planning_rejectable_quality_level           = jaspNg::opt_number(default = 0.15),
-  planning_prior_distribution                 = jaspNg::opt_enum(
+  planning_acceptable_quality_level            = jaspNg::opt_number(default = 0.05),
+  planning_rejectable_quality_level            = jaspNg::opt_number(default = 0.15),
+  planning_prior_distribution                  = jaspNg::opt_enum(
     c("impartial", "impartialThreeRegion", "uniform", "custom"),
     default = "impartial"
   ),
-  planning_prior_impartial_shape              = jaspNg::opt_enum(c("unimodal", "uShaped"), default = "unimodal"),
-  planning_prior_impartial_custom_location    = jaspNg::opt_bool(default = FALSE),
-  planning_prior_impartial_location           = jaspNg::opt_number(default = 0.05),
+  planning_prior_impartial_shape               = jaspNg::opt_enum(c("unimodal", "uShaped"), default = "unimodal"),
+  planning_prior_impartial_custom_location     = jaspNg::opt_bool(default = FALSE),
+  planning_prior_impartial_location            = jaspNg::opt_number(default = 0.05),
   planning_prior_three_region_shape_constraint = jaspNg::opt_enum(
     c("none", "nonUShaped", "bothAtLeastOne"),
     default = "none"
   ),
-  planning_prior_alpha                        = jaspNg::opt_number(default = 1.0),
-  planning_prior_beta                         = jaspNg::opt_number(default = 1.0),
-  planning_maximum_sample_size                = jaspNg::opt_int(default = 40L, min = 1L),
-  planning_minimum_bayes_factor               = jaspNg::opt_number(default = 30.0),
-  planning_plan_table                         = jaspNg::opt_bool(default = FALSE),
-  planning_prior_plot                         = jaspNg::opt_bool(default = FALSE),
+  planning_prior_alpha                         = jaspNg::opt_number(default = 1.0),
+  planning_prior_beta                          = jaspNg::opt_number(default = 1.0),
+  planning_maximum_sample_size                 = jaspNg::opt_int(default = 40L, min = 1L),
+  planning_minimum_bayes_factor                = jaspNg::opt_number(default = 30.0),
+  planning_plan_table                          = jaspNg::opt_bool(default = FALSE),
+  planning_prior_plot                          = jaspNg::opt_bool(default = FALSE),
   planning_three_hypothesis_bayes_factor_table = jaspNg::opt_bool(default = FALSE),
   # 2. Inference
-  inference_posterior                         = jaspNg::opt_bool(default = FALSE),
-  inference_sample_size                       = jaspNg::opt_int(default = 30L, min = 1L),
-  inference_observed_defectives               = jaspNg::opt_int(default = 0L, min = 0L),
-  inference_lot_size                          = jaspNg::opt_int(default = 100L, min = 1L),
-  inference_decision_table                    = jaspNg::opt_bool(default = FALSE),
-  inference_posterior_plot                    = jaspNg::opt_bool(default = FALSE),
-  inference_posterior_predictive_plot         = jaspNg::opt_bool(default = FALSE)
+  inference_posterior                          = jaspNg::opt_bool(default = FALSE),
+  inference_sample_size                        = jaspNg::opt_int(default = 30L, min = 1L),
+  inference_observed_defectives                = jaspNg::opt_int(default = 0L, min = 0L),
+  inference_lot_size                           = jaspNg::opt_int(default = 100L, min = 1L),
+  inference_decision_table                     = jaspNg::opt_bool(default = FALSE),
+  inference_posterior_plot                     = jaspNg::opt_bool(default = FALSE),
+  inference_posterior_predictive_plot          = jaspNg::opt_bool(default = FALSE)
 )
 
 # ── High-Precision Log-Beta & Prior Calibration Helpers ───────────────────────
@@ -152,7 +152,7 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
 }
 
 .bs_log_bf <- function(rql, n, c_vals, alpha, beta, prior_log_tails = NULL) {
-  prior <- if (is.null(prior_log_tails)) .bs_log_beta_tails(rql, alpha, beta) else prior_log_tails
+  prior <- prior_log_tails %||% .bs_log_beta_tails(rql, alpha, beta)
   post <- .bs_log_beta_tails(rql, alpha + c_vals, beta + n - c_vals)
   log_bf <- (post$lower - post$upper) - (prior$lower - prior$upper)
   tol <- 16 * .Machine$double.eps * pmax(
@@ -179,12 +179,7 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
       mantissa <- 1
       exponent <- exponent + 1
     }
-    paste0(
-      sprintf(paste0("%.", digits, "f"), mantissa),
-      "e",
-      if (exponent >= 0) "+" else "-",
-      sprintf("%.0f", abs(exponent))
-    )
+    sprintf(paste0("%.", digits, "fe%s%.0f"), mantissa, if (exponent >= 0) "+" else "-", abs(exponent))
   }, character(1L), USE.NAMES = FALSE)
 }
 
@@ -196,24 +191,14 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
     return(out)
   }
   k <- seq_len(trials)
-  log_ratio <- log(trials - k + 1) - log(k) + log(alpha + (k - 1)) - log(beta + (trials - k))
-  log_w <- c(0, cumsum(log_ratio))
-  w <- exp(log_w - max(log_w))
-  probs <- w / sum(w)
+  log_w <- c(0, cumsum(log(trials - k + 1) - log(k) + log(alpha + (k - 1)) - log(beta + (trials - k))))
+  probs <- jaspBayesNg::jb_safe_exp(log_w - jaspBayesNg::jb_logsumexp(log_w))
 
   out <- numeric(length(x))
   valid <- is.finite(x) & x >= 0 & x <= trials & x == floor(x)
   out[valid] <- probs[x[valid] + 1L]
   out[is.na(x)] <- NA_real_
   out
-}
-
-.bs_count_limit <- function(proportion, lot_size) {
-  limit <- proportion * lot_size
-  int_lim <- round(limit)
-  tol <- 2 * .Machine$double.eps * abs(limit)
-  if (abs(limit - int_lim) <= tol) limit <- int_lim
-  as.integer(floor(limit))
 }
 
 .bs_acceptance_number <- function(n, rql, min_bf, alpha, beta) {
@@ -245,13 +230,11 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
     if (bound == lo_lim || bound == hi_lim) failure()
     step <- 2 * step
   }
-  if (dir > 0) {
-    stats::uniroot(f, c(start, bound), f.lower = at_start, f.upper = at_bound,
-                   tol = .Machine$double.eps, maxiter = 1000L, check.conv = TRUE)$root
-  } else {
-    stats::uniroot(f, c(bound, start), f.lower = at_bound, f.upper = at_start,
-                   tol = .Machine$double.eps, maxiter = 1000L, check.conv = TRUE)$root
-  }
+  interval <- if (dir > 0) c(start, bound) else c(bound, start)
+  f_lo <- if (dir > 0) at_start else at_bound
+  f_hi <- if (dir > 0) at_bound else at_start
+  stats::uniroot(f, interval, f.lower = f_lo, f.upper = f_hi,
+                 tol = .Machine$double.eps, maxiter = 1000L, check.conv = TRUE)$root
 }
 
 .bs_solve_three_region <- function(c1, c2, pi_vec = c(1/3, 1/3, 1/3),
@@ -269,9 +252,7 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
       .as_format_quality(c1), .as_format_quality(c2)
     ), call. = FALSE)
   }
-  allowed <- function(p) {
-    switch(constraint, none = TRUE, nonUShaped = any(p >= 1), bothAtLeastOne = all(p >= 1))
-  }
+  allowed <- function(p) switch(constraint, none = TRUE, nonUShaped = any(p >= 1), bothAtLeastOne = all(p >= 1))
   calibrated <- function(p) {
     if (any(!is.finite(p) | p <= 0)) return(FALSE)
     probs <- exp(.bs_log_three_region_probs(c1, c2, p[1L], p[2L]))
@@ -315,8 +296,7 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
     valid <- tryCatch(vapply(cands, function(p) allowed(p) && calibrated(p), logical(1L)), error = function(e) failure())
     if (any(valid)) {
       cands <- cands[valid]
-      dists <- vapply(cands, function(p) sum((log(p) - log(params))^2), numeric(1L))
-      params <- cands[[which.min(dists)]]
+      params <- cands[[which.min(vapply(cands, function(p) sum((log(p) - log(params))^2), numeric(1L)))]]
     } else {
       msg <- if (constraint == "nonUShaped") {
         "The calibrated three-region Beta prior is U-shaped, which the selected shape constraint excludes. Change AQL/RQL, allow a U-shaped prior, or choose a Custom prior."
@@ -437,12 +417,11 @@ BayesianSamplingOptions <- jaspNg::jasp_options(
 
 .bs_bf_target_text <- function(log_bf, min_bf, tolerance = 0) {
   target <- format(min_bf, digits = 15L, scientific = FALSE, trim = TRUE)
-  txt <- if (.bs_meets_log_bf(log_bf, log(min_bf), tolerance)) {
-    sprintf("The selected Bayes-factor target of %s has been reached.", target)
-  } else {
-    sprintf("The selected Bayes-factor target of %s has not been reached.", target)
-  }
-  txt <- paste(txt, "Evidence labels and the target comparison use the unrounded Bayes factor.")
+  txt <- sprintf(
+    "The selected Bayes-factor target of %s has %sbeen reached. Evidence labels and the target comparison use the unrounded Bayes factor.",
+    target,
+    if (.bs_meets_log_bf(log_bf, log(min_bf), tolerance)) "" else "not "
+  )
   if (min_bf <= 1) {
     txt <- paste(txt, "A target at or below 1 does not require evidence favoring a proportion defective below the RQL.")
   }
@@ -483,10 +462,7 @@ step_bs_generate_plans <- jaspNg::jasp_step(cache = "auto") %jasp% function(
     aql, rql, max_n, min_bf, alpha, beta, three_hyp) {
   tryCatch({
     prior <- .bs_log_beta_tails(rql, alpha, beta)
-    ns <- integer(0)
-    cs <- integer(0)
-    lbfs <- numeric(0)
-    tols <- numeric(0)
+    ns <- integer(0); cs <- integer(0); lbfs <- numeric(0); tols <- numeric(0)
 
     for (n in seq_len(as.integer(max_n))) {
       counts <- seq.int(0L, n)
@@ -494,26 +470,19 @@ step_bs_generate_plans <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       acc <- which(.bs_meets_log_bf(ev$log_bf, log(min_bf), ev$tolerance))
       if (length(acc) > 0L) {
         idx <- max(acc)
-        ns <- c(ns, n)
-        cs <- c(cs, counts[idx])
-        lbfs <- c(lbfs, ev$log_bf[idx])
-        tols <- c(tols, ev$tolerance[idx])
+        ns <- c(ns, n); cs <- c(cs, counts[idx])
+        lbfs <- c(lbfs, ev$log_bf[idx]); tols <- c(tols, ev$tolerance[idx])
       }
     }
 
     if (length(ns) == 0L) {
       max_ev <- .bs_log_bf(rql, as.integer(max_n), 0L, alpha, beta)
-      return(list(
-        error    = NULL,
-        empty    = TRUE,
-        max_bf_s = .bs_format_bf(max_ev$log_bf)
-      ))
+      return(list(error = NULL, empty = TRUE, max_bf_s = .bs_format_bf(max_ev$log_bf)))
     }
 
     plans <- data.frame(n = ns, c = cs, log_bf = lbfs, log_bf_tol = tols)
     plans <- plans[order(plans$c, plans$n), , drop = FALSE]
     plans <- plans[!duplicated(plans$c), , drop = FALSE]
-
     plans$prior_p <- exp(prior$lower)
     plans$post_p  <- exp(.bs_log_beta_tails(rql, alpha + plans$c, beta + plans$n - plans$c)$lower)
 
@@ -522,13 +491,11 @@ step_bs_generate_plans <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       pr_reg <- exp(.bs_log_three_region_probs(aql, rql, alpha, beta))
       po_mat <- t(mapply(
         function(pa, pb) exp(.bs_log_three_region_probs(aql, rql, pa, pb)),
-        pa = alpha + plans$c,
-        pb = beta + plans$n - plans$c
+        pa = alpha + plans$c, pb = beta + plans$n - plans$c
       ))
       lbf_mat <- t(mapply(
         function(nv, cv) .bs_three_hyp_log_bf(aql, rql, nv, cv, alpha, beta),
-        nv = plans$n,
-        cv = plans$c
+        nv = plans$n, cv = plans$c
       ))
       three <- list(
         prior_good   = rep(unname(pr_reg["good"]), nrow(plans)),
@@ -543,12 +510,7 @@ step_bs_generate_plans <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       )
     }
 
-    list(
-      error = NULL,
-      empty = FALSE,
-      plans = plans,
-      three = three
-    )
+    list(error = NULL, empty = FALSE, plans = plans, three = three)
   }, error = function(e) list(error = conditionMessage(e)))
 }
 
@@ -562,15 +524,9 @@ step_bs_inference <- jaspNg::jasp_step(cache = "auto") %jasp% function(
     pmf <- .bs_beta_binomial_pmf(rem_counts, rem, post_a, post_b)
     d_tot <- as.integer(d) + rem_counts
 
-    aql_lim <- .bs_count_limit(aql, lot_size)
-    rql_lim <- .bs_count_limit(rql, lot_size)
-
-    ppd_good   <- sum(pmf[d_tot <= aql_lim])
-    ppd_middle <- sum(pmf[d_tot > aql_lim & d_tot <= rql_lim])
-    ppd_bad    <- sum(pmf[d_tot > rql_lim])
-
+    aql_lim <- .as_count_limit(aql, lot_size, floor_int = TRUE)
+    rql_lim <- .as_count_limit(rql, lot_size, floor_int = TRUE)
     ev <- .bs_log_bf(rql, n, d, alpha, beta)
-    acc_c <- .bs_acceptance_number(n, rql, min_bf, alpha, beta)
 
     list(
       error      = NULL,
@@ -578,12 +534,12 @@ step_bs_inference <- jaspNg::jasp_step(cache = "auto") %jasp% function(
       post_beta  = as.numeric(post_b),
       log_bf     = as.numeric(ev$log_bf),
       tolerance  = as.numeric(ev$tolerance),
-      acc_c      = acc_c,
+      acc_c      = .bs_acceptance_number(n, rql, min_bf, alpha, beta),
       aql_limit  = aql_lim,
       rql_limit  = rql_lim,
-      ppd_good   = as.numeric(ppd_good),
-      ppd_middle = as.numeric(ppd_middle),
-      ppd_bad    = as.numeric(ppd_bad),
+      ppd_good   = as.numeric(sum(pmf[d_tot <= aql_lim])),
+      ppd_middle = as.numeric(sum(pmf[d_tot > aql_lim & d_tot <= rql_lim])),
+      ppd_bad    = as.numeric(sum(pmf[d_tot > rql_lim])),
       d_tot      = as.integer(d_tot),
       pmf        = as.numeric(pmf)
     )
@@ -591,11 +547,11 @@ step_bs_inference <- jaspNg::jasp_step(cache = "auto") %jasp% function(
 }
 
 .bs_bf_col_and_vals <- function(key, label, log_bfs) {
-  vals <- exp(log_bfs)
+  vals <- jaspBayesNg::jb_safe_exp(log_bfs)
   if (all(is.finite(vals) & vals >= .Machine$double.xmin)) {
-    list(col = jaspNg::jasp_col(key, label, "number"), vals = as.list(as.numeric(vals)))
+    list(col = jaspNg::jasp_col(key, label, "number"), vals = as.numeric(vals))
   } else {
-    list(col = jaspNg::jasp_col(key, label, "string"), vals = as.list(.bs_format_bf(log_bfs, digits = 3L)))
+    list(col = jaspNg::jasp_col(key, label, "string"), vals = .bs_format_bf(log_bfs, digits = 3L))
   }
 }
 
@@ -617,7 +573,7 @@ BayesianSampling <- jaspNg::jasp_analysis(
 
   # 0. Procedure introduction (always shown)
   proc_rep <- jaspNg::jasp_report()
-  proc_md <- paste0(
+  proc_rep$text("intro", paste0(
     sprintf("The **main objective** of this Bayesian sampling procedure is to evaluate the quality of a lot by determining if the proportion defective is lower than the **Rejectable Quality Level (RQL)**, which is currently set at **%s%%**.\n\n", rql_pct),
     "Two primary statistical hypotheses are formulated about the lot proportion defective (\u03B8):\n",
     sprintf("- The (null) hypothesis of intolerable quality H\u208A: \u03B8 \u2265 %s%%\n", rql_pct),
@@ -626,8 +582,7 @@ BayesianSampling <- jaspNg::jasp_analysis(
     "**Stages:**\n",
     "1. **Planning:** Determine a minimum sample size such that the sample provides sufficient evidence (a target Bayes factor) to achieve the specified sampling objectives.\n",
     "2. **Inference:** Evaluate observed data (*n* inspected items, *d* observed defectives, lot size *N*) to update the prior belief into a posterior distribution and predict lot defectives."
-  )
-  proc_rep$text("intro", proc_md)
+  ))
   report$section("procedureContainer", "Procedure", proc_rep$to_document()$nodes)
 
   want_planning <- isTRUE(opts$planning_plan_table) ||
@@ -635,9 +590,8 @@ BayesianSampling <- jaspNg::jasp_analysis(
     isTRUE(opts$planning_three_hypothesis_bayes_factor_table)
   want_inference <- isTRUE(opts$inference_posterior)
 
-  prior_res <- NULL
-  if (want_planning || want_inference) {
-    prior_res <- step_bs_calibrate_prior(
+  prior_res <- if (want_planning || want_inference) {
+    step_bs_calibrate_prior(
       prior                     = opts$planning_prior_distribution,
       aql                       = aql,
       rql                       = rql,
@@ -648,6 +602,8 @@ BayesianSampling <- jaspNg::jasp_analysis(
       three_region_constraint   = opts$planning_prior_three_region_shape_constraint,
       impartial_shape           = opts$planning_prior_impartial_shape
     )
+  } else {
+    NULL
   }
 
   # 1. Planning Section
@@ -656,16 +612,11 @@ BayesianSampling <- jaspNg::jasp_analysis(
     if (!is.null(prior_res$error)) {
       p_rep$callout("priorError", prior_res$error, level = "error", title = "Prior Distribution")
     } else {
-      alpha <- prior_res$alpha
-      beta  <- prior_res$beta
-
+      alpha <- prior_res$alpha; beta <- prior_res$beta
       if (isTRUE(opts$planning_prior_plot)) {
-        p_rep$plot(
-          "distPlotPrior",
-          "Prior Distribution",
-          .as_plot_beta_distribution(aql, rql, alpha, beta, kind = "Prior"),
-          width = 500L, height = 380L
-        )
+        p_rep$plot("distPlotPrior", "Prior Distribution",
+                   .as_plot_beta_distribution(aql, rql, alpha, beta, kind = "Prior"),
+                   width = 500L, height = 380L)
       }
 
       if (isTRUE(opts$planning_plan_table) || isTRUE(opts$planning_three_hypothesis_bayes_factor_table)) {
@@ -677,38 +628,27 @@ BayesianSampling <- jaspNg::jasp_analysis(
           p_rep$callout("planInputError", "Please provide a valid minimum Bayes factor (> 0).", level = "error", title = "Sampling Plans")
         } else {
           plans_res <- step_bs_generate_plans(
-            aql       = aql,
-            rql       = rql,
-            max_n     = as.integer(max_n),
-            min_bf    = as.numeric(min_bf),
-            alpha     = alpha,
-            beta      = beta,
+            aql = aql, rql = rql, max_n = as.integer(max_n), min_bf = as.numeric(min_bf),
+            alpha = alpha, beta = beta,
             three_hyp = isTRUE(opts$planning_three_hypothesis_bayes_factor_table)
           )
           if (!is.null(plans_res$error)) {
             p_rep$callout("planNumError", plans_res$error, level = "error", title = "Sampling Plans")
           } else if (isTRUE(plans_res$empty)) {
-            msg <- sprintf(
-              "No sampling plan found. With the current prior (Beta(%.2f, %.2f)) and maximum sample size (n = %d), the maximum attainable Bayes factor is %s. Consider increasing the maximum sample size, lowering the required Bayes factor, or adjusting the prior.",
-              alpha, beta, as.integer(max_n), plans_res$max_bf_s
+            p_rep$callout(
+              "planEmptyError",
+              sprintf(
+                "No sampling plan found. With the current prior (Beta(%.2f, %.2f)) and maximum sample size (n = %d), the maximum attainable Bayes factor is %s. Consider increasing the maximum sample size, lowering the required Bayes factor, or adjusting the prior.",
+                alpha, beta, as.integer(max_n), plans_res$max_bf_s
+              ),
+              level = "error", title = "Sampling Plans"
             )
-            p_rep$callout("planEmptyError", msg, level = "error", title = "Sampling Plans")
           } else {
             plans <- plans_res$plans
             if (isTRUE(opts$planning_plan_table)) {
               bf_spec <- .bs_bf_col_and_vals("bf_odds", "Bayes Factor", plans$log_bf)
-              rows <- lapply(seq_len(nrow(plans)), function(i) {
-                list(
-                  c       = as.integer(plans$c[i]),
-                  n       = as.integer(plans$n[i]),
-                  prior_p = as.numeric(plans$prior_p[i]),
-                  post_p  = as.numeric(plans$post_p[i]),
-                  bf_odds = bf_spec$vals[[i]]
-                )
-              })
               p_rep$table(
-                "planTable",
-                "Sampling Plans",
+                "planTable", "Sampling Plans",
                 columns = list(
                   jaspNg::jasp_col("c", "Acceptance Number (c)", "int"),
                   jaspNg::jasp_col("n", "Lowest Sample Size (n)", "int"),
@@ -716,7 +656,11 @@ BayesianSampling <- jaspNg::jasp_analysis(
                   jaspNg::jasp_col("post_p", "Posterior P(\u03B8 < RQL)", "number"),
                   bf_spec$col
                 ),
-                rows = rows,
+                rows = jaspNg::jasp_df_to_rows(data.frame(
+                  c = as.integer(plans$c), n = as.integer(plans$n),
+                  prior_p = as.numeric(plans$prior_p), post_p = as.numeric(plans$post_p),
+                  bf_odds = bf_spec$vals, stringsAsFactors = FALSE
+                )),
                 footnotes = c(
                   sprintf("Prior distribution: Beta(%.3f, %.3f).", alpha, beta),
                   "Bayes factors are calculated from log probabilities; displayed probabilities may round to 0 or 1."
@@ -726,27 +670,11 @@ BayesianSampling <- jaspNg::jasp_analysis(
 
             if (isTRUE(opts$planning_three_hypothesis_bayes_factor_table) && !is.null(plans_res$three)) {
               th <- plans_res$three
-              gb_spec <- .bs_bf_col_and_vals("BF_GB", "BF (Good vs Bad)", th$logBF_GB)
-              gm_spec <- .bs_bf_col_and_vals("BF_GM", "BF (Good vs Middle)", th$logBF_GM)
-              mb_spec <- .bs_bf_col_and_vals("BF_MB", "BF (Middle vs Bad)", th$logBF_MB)
-              rows3 <- lapply(seq_len(nrow(plans)), function(i) {
-                list(
-                  c            = as.integer(plans$c[i]),
-                  n            = as.integer(plans$n[i]),
-                  prior_good   = th$prior_good[i],
-                  post_good    = th$post_good[i],
-                  prior_middle = th$prior_middle[i],
-                  post_middle  = th$post_middle[i],
-                  prior_bad    = th$prior_bad[i],
-                  post_bad     = th$post_bad[i],
-                  BF_GB        = gb_spec$vals[[i]],
-                  BF_GM        = gm_spec$vals[[i]],
-                  BF_MB        = mb_spec$vals[[i]]
-                )
-              })
+              gb <- .bs_bf_col_and_vals("BF_GB", "BF (Good vs Bad)", th$logBF_GB)
+              gm <- .bs_bf_col_and_vals("BF_GM", "BF (Good vs Middle)", th$logBF_GM)
+              mb <- .bs_bf_col_and_vals("BF_MB", "BF (Middle vs Bad)", th$logBF_MB)
               p_rep$table(
-                "threeBFTable",
-                "Three-Hypothesis Bayes Factors (at d = c)",
+                "threeBFTable", "Three-Hypothesis Bayes Factors (at d = c)",
                 columns = list(
                   jaspNg::jasp_col("c", "Acceptance Number (c)", "int"),
                   jaspNg::jasp_col("n", "Lowest Sample Size (n)", "int"),
@@ -756,11 +684,16 @@ BayesianSampling <- jaspNg::jasp_analysis(
                   jaspNg::jasp_col("post_middle", "Post P(Middle)", "number"),
                   jaspNg::jasp_col("prior_bad", "Prior P(Bad)", "number"),
                   jaspNg::jasp_col("post_bad", "Post P(Bad)", "number"),
-                  gb_spec$col,
-                  gm_spec$col,
-                  mb_spec$col
+                  gb$col, gm$col, mb$col
                 ),
-                rows = rows3,
+                rows = jaspNg::jasp_df_to_rows(data.frame(
+                  c = as.integer(plans$c), n = as.integer(plans$n),
+                  prior_good = th$prior_good, post_good = th$post_good,
+                  prior_middle = th$prior_middle, post_middle = th$post_middle,
+                  prior_bad = th$prior_bad, post_bad = th$post_bad,
+                  BF_GB = gb$vals, BF_GM = gm$vals, BF_MB = mb$vals,
+                  stringsAsFactors = FALSE
+                )),
                 footnotes = c("Bayes factors are calculated from log probabilities; displayed probabilities may round to 0 or 1.")
               )
             }
@@ -777,36 +710,30 @@ BayesianSampling <- jaspNg::jasp_analysis(
     if (!is.null(prior_res$error)) {
       i_rep$callout("priorError", prior_res$error, level = "error", title = "Prior Distribution")
     } else {
-      alpha <- prior_res$alpha
-      beta  <- prior_res$beta
+      alpha <- prior_res$alpha; beta <- prior_res$beta
       n <- opts$inference_sample_size
       d <- opts$inference_observed_defectives
       N <- opts$inference_lot_size
       min_bf <- opts$planning_minimum_bayes_factor
 
-      inf_err <- NULL
-      if (!is.finite(n) || !is.finite(d) || n < 0L || d < 0L) {
-        inf_err <- "Please ensure the data are valid: n >= 0 and 0 <= d <= n."
+      inf_err <- if (!is.finite(n) || !is.finite(d) || n < 0L || d < 0L) {
+        "Please ensure the data are valid: n >= 0 and 0 <= d <= n."
       } else if (d > n) {
-        inf_err <- "The observed number of defectives (d) cannot exceed the sample size (n). Check the defect count and sample size."
+        "The observed number of defectives (d) cannot exceed the sample size (n). Check the defect count and sample size."
       } else if (!is.finite(min_bf) || min_bf <= 0) {
-        inf_err <- "Please provide a valid minimum Bayes factor (> 0)."
+        "Please provide a valid minimum Bayes factor (> 0)."
       } else if (!is.finite(N) || N < n) {
-        inf_err <- "Lot size (N) must be at least as large as the sample size (n)."
+        "Lot size (N) must be at least as large as the sample size (n)."
+      } else {
+        NULL
       }
 
       if (!is.null(inf_err)) {
         i_rep$callout("inputError", inf_err, level = "error", title = "Inference")
       } else {
         inf_res <- step_bs_inference(
-          n        = as.integer(n),
-          d        = as.integer(d),
-          lot_size = as.integer(N),
-          aql      = aql,
-          rql      = rql,
-          min_bf   = as.numeric(min_bf),
-          alpha    = alpha,
-          beta     = beta
+          n = as.integer(n), d = as.integer(d), lot_size = as.integer(N),
+          aql = aql, rql = rql, min_bf = as.numeric(min_bf), alpha = alpha, beta = beta
         )
         if (!is.null(inf_res$error)) {
           i_rep$callout("numericalError", inf_res$error, level = "error", title = "Bayes Factor")
@@ -815,44 +742,40 @@ BayesianSampling <- jaspNg::jasp_analysis(
           bf_tg_txt <- .bs_bf_target_text(inf_res$log_bf, min_bf, inf_res$tolerance)
 
           if (isTRUE(opts$inference_decision_table)) {
-            rows_inf <- list(
-              list(metric = "Sample Size (n)", value = as.character(as.integer(n))),
-              list(metric = "Defectives (d)", value = as.character(as.integer(d))),
-              list(metric = "Acceptance Number (c)", value = if (is.na(inf_res$acc_c)) "Not available" else as.character(inf_res$acc_c)),
-              list(metric = "AQL", value = .as_format_quality(aql)),
-              list(metric = "RQL", value = .as_format_quality(rql)),
-              list(metric = "Bayes Factor", value = .bs_format_bf(inf_res$log_bf, digits = 3L)),
-              list(metric = sprintf("PPD Good (\u2264 %d defectives in lot)", inf_res$aql_limit), value = sprintf("%.3f", inf_res$ppd_good)),
-              list(metric = sprintf("PPD Middle (> %d & \u2264 %d defectives)", inf_res$aql_limit, inf_res$rql_limit), value = sprintf("%.3f", inf_res$ppd_middle)),
-              list(metric = sprintf("PPD Bad (> %d defectives in lot)", inf_res$rql_limit), value = sprintf("%.3f", inf_res$ppd_bad))
-            )
             i_rep$table(
-              "inferenceDecisionTable",
-              "Inference Decision Table",
+              "inferenceDecisionTable", "Inference Decision Table",
               columns = list(
                 jaspNg::jasp_col("metric", "", "string"),
                 jaspNg::jasp_col("value", "Value", "string")
               ),
-              rows = rows_inf,
+              rows = list(
+                list(metric = "Sample Size (n)", value = as.character(as.integer(n))),
+                list(metric = "Defectives (d)", value = as.character(as.integer(d))),
+                list(metric = "Acceptance Number (c)", value = if (is.na(inf_res$acc_c)) "Not available" else as.character(inf_res$acc_c)),
+                list(metric = "AQL", value = .as_format_quality(aql)),
+                list(metric = "RQL", value = .as_format_quality(rql)),
+                list(metric = "Bayes Factor", value = .bs_format_bf(inf_res$log_bf, digits = 3L)),
+                list(metric = sprintf("PPD Good (\u2264 %d defectives in lot)", inf_res$aql_limit), value = sprintf("%.3f", inf_res$ppd_good)),
+                list(metric = sprintf("PPD Middle (> %d & \u2264 %d defectives)", inf_res$aql_limit, inf_res$rql_limit), value = sprintf("%.3f", inf_res$ppd_middle)),
+                list(metric = sprintf("PPD Bad (> %d defectives in lot)", inf_res$rql_limit), value = sprintf("%.3f", inf_res$ppd_bad))
+              ),
               footnotes = c(
                 "Bayes factor interpretation: H\u2212 denotes a proportion defective below the RQL; H+ denotes a proportion defective at or above the RQL. BF \u2265 10 (strong evidence for H\u2212), 3 \u2264 BF < 10 (moderate evidence for H\u2212), 1/3 \u2264 BF < 3 (inconclusive), 0.10 \u2264 BF < 1/3 (moderate evidence for H+), BF < 0.10 (strong evidence for H+). Evidence labels use the unrounded Bayes factor and are separate from whether the selected planning target is reached."
               )
             )
-            ppd_gm <- inf_res$ppd_good + inf_res$ppd_middle
             i_rep$text(
               "decisionSummaryText",
               sprintf(
                 "The **Bayes factor** in favor of the lot proportion defective being below the RQL of **%s** is approximately **%s**. %s %s\n\nBased on the observed sample, there is a **%.1f%%** predicted probability that the current lot of %d items contains at most %d total defectives.",
                 .as_format_quality(rql), .bs_format_bf(inf_res$log_bf), bf_ev_txt, bf_tg_txt,
-                ppd_gm * 100, as.integer(N), inf_res$rql_limit
+                (inf_res$ppd_good + inf_res$ppd_middle) * 100, as.integer(N), inf_res$rql_limit
               )
             )
           }
 
           if (isTRUE(opts$inference_posterior_plot)) {
             i_rep$plot(
-              "distPlotPosterior",
-              "Posterior Distribution",
+              "distPlotPosterior", "Posterior Distribution",
               .as_plot_beta_distribution(
                 aql, rql, inf_res$post_alpha, inf_res$post_beta,
                 kind = "Posterior", prior_alpha = alpha, prior_beta = beta
@@ -870,8 +793,7 @@ BayesianSampling <- jaspNg::jasp_analysis(
 
           if (isTRUE(opts$inference_posterior_predictive_plot)) {
             i_rep$plot(
-              "ppdPlot",
-              "Posterior Predictive Distribution",
+              "ppdPlot", "Posterior Predictive Distribution",
               .as_plot_bayesian_ppd(inf_res$d_tot, inf_res$pmf, inf_res$aql_limit, inf_res$rql_limit),
               width = 500L, height = 380L
             )

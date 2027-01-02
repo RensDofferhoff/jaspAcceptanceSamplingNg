@@ -125,26 +125,49 @@
     y_all <- c(df$value, if (!is.null(hline_y) && is.finite(hline_y)) hline_y * 1.15 else numeric(0))
     .as_safe_domain(y_all, min_span = 1e-9, pad_zero = y_zero)
   }
-  hlines <- if (!is.null(hline_y) && is.finite(hline_y)) {
-    stats::setNames(as.numeric(hline_y), hline_label %||% "")
-  } else {
-    NULL
-  }
+  x_sc <- jaspGraphsNg::vl_scale(domain = as.list(x_dom), nice = TRUE)
+  y_sc <- jaspGraphsNg::vl_scale(domain = as.list(y_dom), nice = TRUE, zero = y_zero)
 
-  jaspGraphsNg::jg_curve_with_bands(
+  spec <- jaspGraphsNg::jg_curve_with_bands(
     df          = df,
     x           = "pd",
     y           = "value",
-    hlines      = hlines,
+    hlines      = NULL,
     points_df   = df,
     x_label     = x_title,
     y_label     = y_title,
-    x_scale     = jaspGraphsNg::vl_scale(domain = as.list(x_dom), nice = TRUE),
-    y_scale     = jaspGraphsNg::vl_scale(domain = as.list(y_dom), nice = TRUE, zero = y_zero),
+    x_scale     = x_sc,
+    y_scale     = y_sc,
     width       = width,
     height      = height,
     show_legend = FALSE
   )
+
+  if (!is.null(hline_y) && is.finite(hline_y)) {
+    extra <- list(
+      jaspGraphsNg::vl_chart(data.frame(y = as.numeric(hline_y))) |>
+        jaspGraphsNg::vl_mark_rule(strokeDash = c(6, 4), strokeWidth = 1.3, opacity = 0.75, clip = TRUE) |>
+        jaspGraphsNg::vl_encode(y = jaspGraphsNg::vl_q("y", title = y_title, scale = y_sc))
+    )
+    lbl_txt <- as.character(hline_label %||% "")[1L]
+    if (nzchar(lbl_txt)) {
+      lbl_df <- data.frame(
+        x     = 0.5 * (x_dom[1L] + x_dom[2L]),
+        y     = as.numeric(hline_y),
+        label = lbl_txt,
+        stringsAsFactors = FALSE
+      )
+      extra[[length(extra) + 1L]] <- jaspGraphsNg::vl_chart(lbl_df) |>
+        jaspGraphsNg::vl_mark_text(dy = -8, baseline = "bottom", fontSize = 11, fontWeight = "bold", clip = TRUE) |>
+        jaspGraphsNg::vl_encode(
+          x    = jaspGraphsNg::vl_q("x", title = x_title, scale = x_sc),
+          y    = jaspGraphsNg::vl_q("y", title = y_title, scale = y_sc),
+          text = jaspGraphsNg::vl_text("label")
+        )
+    }
+    spec <- .as_add_vl_layers(spec, extra)
+  }
+  spec
 }
 
 # ── Bayesian Sampling: Prior / Posterior Beta density plot ────────────────────

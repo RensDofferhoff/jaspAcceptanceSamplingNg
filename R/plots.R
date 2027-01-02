@@ -127,28 +127,31 @@
   }
   x_sc <- jaspGraphsNg::vl_scale(domain = as.list(x_dom), nice = TRUE)
   y_sc <- jaspGraphsNg::vl_scale(domain = as.list(y_dom), nice = TRUE, zero = y_zero)
+  x_enc <- jaspGraphsNg::vl_q("pd", title = x_title, scale = x_sc)
+  y_enc <- jaspGraphsNg::vl_q("value", title = y_title, scale = y_sc)
 
-  spec <- jaspGraphsNg::jg_curve_with_bands(
-    df          = df,
-    x           = "pd",
-    y           = "value",
-    hlines      = NULL,
-    points_df   = df,
-    x_label     = x_title,
-    y_label     = y_title,
-    x_scale     = x_sc,
-    y_scale     = y_sc,
-    width       = width,
-    height      = height,
-    show_legend = FALSE
+  # Match Classic & Python NG: dashed curve + small filled points (theme-free ink)
+  layers <- list(
+    jaspGraphsNg::vl_chart(df) |>
+      jaspGraphsNg::vl_mark_line(strokeDash = c(5, 3), strokeWidth = 1.8, clip = TRUE) |>
+      jaspGraphsNg::vl_encode(x = x_enc, y = y_enc),
+    jaspGraphsNg::vl_chart(df) |>
+      jaspGraphsNg::vl_mark_point(filled = TRUE, size = 36, clip = TRUE) |>
+      jaspGraphsNg::vl_encode(
+        x = x_enc,
+        y = y_enc,
+        tooltip = list(
+          jaspGraphsNg::vl_tooltip("pd:Q", title = x_title, format = ".4f"),
+          jaspGraphsNg::vl_tooltip("value:Q", title = y_title, format = ".4f")
+        )
+      )
   )
 
   if (!is.null(hline_y) && is.finite(hline_y)) {
-    extra <- list(
-      jaspGraphsNg::vl_chart(data.frame(y = as.numeric(hline_y))) |>
-        jaspGraphsNg::vl_mark_rule(strokeDash = c(6, 4), strokeWidth = 1.3, opacity = 0.75, clip = TRUE) |>
-        jaspGraphsNg::vl_encode(y = jaspGraphsNg::vl_q("y", title = y_title, scale = y_sc))
-    )
+    # Match Classic & Python NG: dotted AOQL horizontal reference line
+    layers[[length(layers) + 1L]] <- jaspGraphsNg::vl_chart(data.frame(y = as.numeric(hline_y))) |>
+      jaspGraphsNg::vl_mark_rule(strokeDash = c(2, 2), strokeWidth = 1.3, clip = TRUE) |>
+      jaspGraphsNg::vl_encode(y = jaspGraphsNg::vl_q("y", title = y_title, scale = y_sc))
     lbl_txt <- as.character(hline_label %||% "")[1L]
     if (nzchar(lbl_txt)) {
       lbl_df <- data.frame(
@@ -157,7 +160,7 @@
         label = lbl_txt,
         stringsAsFactors = FALSE
       )
-      extra[[length(extra) + 1L]] <- jaspGraphsNg::vl_chart(lbl_df) |>
+      layers[[length(layers) + 1L]] <- jaspGraphsNg::vl_chart(lbl_df) |>
         jaspGraphsNg::vl_mark_text(dy = -8, baseline = "bottom", fontSize = 11, fontWeight = "bold", clip = TRUE) |>
         jaspGraphsNg::vl_encode(
           x    = jaspGraphsNg::vl_q("x", title = x_title, scale = x_sc),
@@ -165,9 +168,9 @@
           text = jaspGraphsNg::vl_text("label")
         )
     }
-    spec <- .as_add_vl_layers(spec, extra)
   }
-  spec
+  jaspGraphsNg::vl_layer(layers) |>
+    jaspGraphsNg::vl_properties(width = as.integer(width), height = as.integer(height))
 }
 
 # ── Bayesian Sampling: Prior / Posterior Beta density plot ────────────────────
@@ -197,22 +200,63 @@
   main_grid <- .as_beta_density_grid(alpha, beta)
   has_overlay <- identical(kind, "Posterior") && !is.null(prior_alpha) && !is.null(prior_beta)
 
+  x_title <- "Lot Proportion Defective"
+  y_title <- "Density"
+
   if (has_overlay) {
     prior_grid <- .as_beta_density_grid(prior_alpha, prior_beta)
     y_lim <- max(main_grid$y_max, prior_grid$y_max) * 1.12
     d_main <- pmin(main_grid$density, y_lim * 1.05)
     d_pr <- pmin(prior_grid$density, y_lim * 1.05)
-    hl_df <- data.frame(x = main_grid$x, y = d_main, region = "Posterior", stringsAsFactors = FALSE)
-    ov_df <- data.frame(x = prior_grid$x, y = d_pr, series = "Prior", stringsAsFactors = FALSE)
-  } else {
-    y_lim <- main_grid$y_max * 1.12
-    d_main <- pmin(main_grid$density, y_lim * 1.05)
-    hl_df <- NULL
-    ov_df <- NULL
+
+    x_sc <- jaspGraphsNg::vl_scale(domain = c(0.0, 1.0))
+    y_sc <- jaspGraphsNg::vl_scale(domain = c(0.0, y_lim), nice = FALSE)
+    x_enc <- jaspGraphsNg::vl_q("x", title = x_title, scale = x_sc)
+    y_enc <- jaspGraphsNg::vl_q("density", title = y_title, scale = y_sc)
+
+    # Match Classic & Python NG: monochrome theme-free solid Posterior (with shaded area) + dashed Prior
+    post_area_df <- data.frame(x = main_grid$x, density = d_main)
+    comb_df <- rbind(
+      data.frame(x = main_grid$x,  density = d_main, dist = "Posterior", stringsAsFactors = FALSE),
+      data.frame(x = prior_grid$x, density = d_pr,   dist = "Prior",     stringsAsFactors = FALSE)
+    )
+    dist_order <- c("Posterior", "Prior")
+    dash_range <- I(list(I(list(1, 0)), I(list(5, 4))))
+
+    area_layer <- jaspGraphsNg::vl_chart(post_area_df) |>
+      jaspGraphsNg::vl_mark_area(opacity = 0.25, clip = TRUE) |>
+      jaspGraphsNg::vl_encode(x = x_enc, y = y_enc)
+
+    lines_layer <- jaspGraphsNg::vl_chart(comb_df) |>
+      jaspGraphsNg::vl_mark_line(strokeWidth = 2.0, clip = TRUE) |>
+      jaspGraphsNg::vl_encode(
+        x          = x_enc,
+        y          = y_enc,
+        strokeDash = jaspGraphsNg::vl_n(
+          "dist",
+          title  = NULL,
+          sort   = dist_order,
+          scale  = jaspGraphsNg::vl_scale(domain = dist_order, range = dash_range),
+          legend = jaspGraphsNg::vl_legend(title = NULL, orient = "top-right")
+        ),
+        tooltip    = list(
+          jaspGraphsNg::vl_tooltip("dist:N", title = "Distribution"),
+          jaspGraphsNg::vl_tooltip("x:Q", title = x_title, format = ".4f"),
+          jaspGraphsNg::vl_tooltip("density:Q", title = y_title, format = ".3f")
+        )
+      )
+
+    th_df <- .as_threshold_label_df(aql, rql, 0.0, 1.0, y_lim)
+    return(
+      jaspGraphsNg::vl_layer(c(list(area_layer, lines_layer), .as_threshold_layers(th_df, x_title, y_title))) |>
+        jaspGraphsNg::vl_resolve_scale(strokeDash = "shared") |>
+        jaspGraphsNg::vl_resolve_legend(strokeDash = "shared") |>
+        jaspGraphsNg::vl_properties(width = as.integer(width), height = as.integer(height))
+    )
   }
 
-  x_title <- "Lot Proportion Defective"
-  y_title <- "Density"
+  y_lim <- main_grid$y_max * 1.12
+  d_main <- pmin(main_grid$density, y_lim * 1.05)
   base <- jaspGraphsNg::jg_distribution_plot(
     x            = main_grid$x,
     y            = d_main,
@@ -220,8 +264,8 @@
     curve_label  = kind,
     x_label      = x_title,
     y_label      = y_title,
-    highlight_df = hl_df,
-    overlay_df   = ov_df,
+    highlight_df = NULL,
+    overlay_df   = NULL,
     x_domain     = c(0.0, 1.0),
     y_domain     = c(0.0, y_lim),
     width        = width,

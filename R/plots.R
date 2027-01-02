@@ -42,25 +42,63 @@
   structure(out, class = "jasp_vl_spec")
 }
 
+# Compute edge-safe, non-clipping, non-overlapping positions for AQL/RQL annotations.
+.as_threshold_label_df <- function(aql_x, rql_x, x_lo, x_hi, y_lim) {
+  span <- max(1e-9, as.numeric(x_hi) - as.numeric(x_lo))
+  edge_frac <- 0.10
+  aql_left_room  <- (as.numeric(aql_x) - as.numeric(x_lo)) / span
+  rql_right_room <- (as.numeric(x_hi) - as.numeric(rql_x)) / span
+
+  aql_align <- if (aql_left_room >= edge_frac) "right" else "left"
+  aql_dx    <- if (identical(aql_align, "right")) -4 else 4
+  rql_align <- if (rql_right_room >= edge_frac) "left" else "right"
+  rql_dx    <- if (identical(rql_align, "left")) 4 else -4
+
+  y_aql <- as.numeric(y_lim) * 0.97
+  y_rql <- as.numeric(y_lim) * 0.97
+  gap_frac <- abs(as.numeric(rql_x) - as.numeric(aql_x)) / span
+  if ((identical(aql_align, "left") || identical(rql_align, "right")) && gap_frac < 0.09) {
+    y_rql <- as.numeric(y_lim) * 0.89
+  }
+
+  df <- data.frame(
+    x       = c(as.numeric(aql_x), as.numeric(rql_x)),
+    label_x = c(as.numeric(aql_x), as.numeric(rql_x)),
+    y       = c(y_aql, y_rql),
+    label   = c("AQL", "RQL"),
+    align   = c(aql_align, rql_align),
+    dx      = c(aql_dx, rql_dx),
+    stringsAsFactors = FALSE
+  )
+  df[is.finite(df$x) & df$x >= as.numeric(x_lo) & df$x <= as.numeric(x_hi), , drop = FALSE]
+}
+
 # Build vertical dashed threshold rule + aligned label layers (AQL / RQL).
 .as_threshold_layers <- function(df, x_title, y_title,
-                                 baseline = "top", dx = 0, stroke_width = 1.2) {
+                                 baseline = "top", dx = NULL, stroke_width = 1.2) {
   if (is.null(df) || nrow(df) == 0L) return(list())
   rule <- jaspGraphsNg::vl_chart(data.frame(x = as.numeric(df$x))) |>
     jaspGraphsNg::vl_mark_rule(strokeDash = c(4, 4), strokeWidth = stroke_width, clip = TRUE) |>
     jaspGraphsNg::vl_encode(x = jaspGraphsNg::vl_q("x", title = x_title))
 
-  aligns <- unique(as.character(df$align))
-  txt_layers <- lapply(aligns, function(al) {
-    sub <- df[df$align == al, , drop = FALSE]
+  has_dx_col <- "dx" %in% names(df)
+  txt_layers <- lapply(seq_len(nrow(df)), function(i) {
+    row <- df[i, , drop = FALSE]
+    dx_val <- if (has_dx_col) as.numeric(row$dx[1L]) else if (!is.null(dx)) as.numeric(dx) else 0
     tdf <- data.frame(
-      x     = as.numeric(sub$label_x),
-      y     = as.numeric(sub$y),
-      label = as.character(sub$label),
+      x     = as.numeric(row$label_x[1L]),
+      y     = as.numeric(row$y[1L]),
+      label = as.character(row$label[1L]),
       stringsAsFactors = FALSE
     )
     jaspGraphsNg::vl_chart(tdf) |>
-      jaspGraphsNg::vl_mark_text(align = al, baseline = baseline, dx = dx, fontSize = 11, clip = TRUE) |>
+      jaspGraphsNg::vl_mark_text(
+        align = as.character(row$align[1L]),
+        baseline = baseline,
+        dx = dx_val,
+        fontSize = 11,
+        clip = TRUE
+      ) |>
       jaspGraphsNg::vl_encode(
         x    = jaspGraphsNg::vl_q("x", title = x_title),
         y    = jaspGraphsNg::vl_q("y", title = y_title),
@@ -138,13 +176,13 @@
 
   if (has_overlay) {
     prior_grid <- .as_beta_density_grid(prior_alpha, prior_beta)
-    y_lim <- max(main_grid$y_max, prior_grid$y_max) * 1.08
+    y_lim <- max(main_grid$y_max, prior_grid$y_max) * 1.12
     d_main <- pmin(main_grid$density, y_lim * 1.05)
     d_pr <- pmin(prior_grid$density, y_lim * 1.05)
     hl_df <- data.frame(x = main_grid$x, y = d_main, region = "Posterior", stringsAsFactors = FALSE)
     ov_df <- data.frame(x = prior_grid$x, y = d_pr, series = "Prior", stringsAsFactors = FALSE)
   } else {
-    y_lim <- main_grid$y_max * 1.08
+    y_lim <- main_grid$y_max * 1.12
     d_main <- pmin(main_grid$density, y_lim * 1.05)
     hl_df <- NULL
     ov_df <- NULL
@@ -167,14 +205,7 @@
     height       = height
   )
 
-  th_df <- data.frame(
-    x       = c(as.numeric(aql), as.numeric(rql)),
-    label_x = c(max(0.0, aql - 0.015), min(1.0, rql + 0.015)),
-    y       = rep(as.numeric(y_lim * 0.96), 2L),
-    label   = c("AQL", "RQL"),
-    align   = c("right", "left"),
-    stringsAsFactors = FALSE
-  )
+  th_df <- .as_threshold_label_df(aql, rql, 0.0, 1.0, y_lim)
   .as_add_vl_layers(base, .as_threshold_layers(th_df, x_title, y_title))
 }
 
@@ -197,12 +228,14 @@
 
   y_max <- if (length(p_arr) > 0L && any(is.finite(p_arr))) max(p_arr[is.finite(p_arr)]) else 1.0
   if (!is.finite(y_max) || y_max <= 0) y_max <- 1.0
-  y_lim <- y_max * 1.08
+  y_lim <- y_max * 1.12
 
   x_title <- "Total Defectives in Lot"
   y_title <- "Probability"
   reg_levels <- c("Good", "Middle", "Bad")
 
+  # Anchor y2 explicitly at datum 0 so Vega-Lite renders vertical bars from y = 0 to pmf
+  # instead of inferring horizontal range bars across [x_start, x_end].
   bars <- jaspGraphsNg::vl_chart(df) |>
     jaspGraphsNg::vl_mark_bar(clip = TRUE) |>
     jaspGraphsNg::vl_encode(
@@ -210,7 +243,8 @@
                                    scale = jaspGraphsNg::vl_scale(domain = as.list(x_dom), nice = FALSE)),
       x2      = jaspGraphsNg::vl_field("x_end"),
       y       = jaspGraphsNg::vl_q("pmf", title = y_title,
-                                   scale = jaspGraphsNg::vl_scale(domain = as.list(c(0.0, y_lim)), nice = TRUE)),
+                                   scale = jaspGraphsNg::vl_scale(domain = as.list(c(0.0, y_lim)), nice = TRUE, zero = TRUE)),
+      y2      = jaspGraphsNg::vl_datum(0),
       color   = jaspGraphsNg::vl_n("region", title = "Quality Region", sort = reg_levels,
                                    scale = jaspGraphsNg::vl_scale(domain = as.list(reg_levels)),
                                    legend = jaspGraphsNg::vl_legend(title = "Quality Region", orient = "top-right")),
@@ -221,17 +255,13 @@
       )
     )
 
-  offset <- max(max(1.0, x_dom[2L] - x_dom[1L]) * 0.02, 0.75)
-  th_xs <- c(as.numeric(aql_limit) + 0.5, as.numeric(rql_limit) + 0.5)
-  th_df <- data.frame(
-    x       = th_xs,
-    label_x = c(max(x_dom[1L], th_xs[1L] - offset), min(x_dom[2L], th_xs[2L] + offset)),
-    y       = rep(as.numeric(y_lim * 0.96), 2L),
-    label   = c("AQL", "RQL"),
-    align   = c("right", "left"),
-    stringsAsFactors = FALSE
+  th_df <- .as_threshold_label_df(
+    as.numeric(aql_limit) + 0.5,
+    as.numeric(rql_limit) + 0.5,
+    x_dom[1L],
+    x_dom[2L],
+    y_lim
   )
-  th_df <- th_df[is.finite(th_df$x) & th_df$x >= x_dom[1L] & th_df$x <= x_dom[2L], , drop = FALSE]
 
   jaspGraphsNg::vl_layer(c(list(bars), .as_threshold_layers(th_df, x_title, y_title))) |>
     jaspGraphsNg::vl_resolve_scale(color = "shared") |>

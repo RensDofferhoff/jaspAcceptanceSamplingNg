@@ -577,6 +577,103 @@ test_that("Layer 1: BayesianSampling matches Classic golden values, 3-region pri
   expect_equal(.find_node(res_err$document$nodes, "inputError")$level, "error")
 })
 
+test_that("Regression: BayesianSampling PPD bars anchor at y = 0 and AQL/RQL labels never clip at frame edges", {
+  extract_label_marks <- function(spec) {
+    out <- list()
+    for (ly in unclass(spec$layer)) {
+      if (identical(ly$mark$type, "text")) {
+        vals <- ly$data$values
+        if (is.data.frame(vals)) {
+          for (i in seq_len(nrow(vals))) {
+            out[[as.character(vals$label[i])]] <- list(mark = ly$mark, row = as.list(vals[i, , drop = FALSE]))
+          }
+        } else {
+          for (row in vals) {
+            out[[as.character(row$label)]] <- list(mark = ly$mark, row = row)
+          }
+        }
+      }
+    }
+    out
+  }
+
+  # 1. Exact `bayes_samp_custom_beta_full` scenario (AQL=0.03 near left edge, RQL=0.12)
+  res <- jaspNg::jasp_test_run(
+    BayesianSampling,
+    options = list(
+      planningAcceptableQualityLevel = 0.03,
+      planningRejectableQualityLevel = 0.12,
+      planningPriorDistribution = "custom",
+      planningPriorAlpha = 2.0,
+      planningPriorBeta = 18.0,
+      planningMaximumSampleSize = 45L,
+      planningMinimumBayesFactor = 10.0,
+      planningPriorPlot = TRUE,
+      inferencePosterior = TRUE,
+      inferenceSampleSize = 40L,
+      inferenceObservedDefectives = 1L,
+      inferenceLotSize = 250L,
+      inferencePosteriorPlot = TRUE,
+      inferencePosteriorPredictivePlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(res$document)
+  jaspNg::expect_no_leaked_tokens(res$document, check_ids = TRUE)
+  .record_doc_plots(res$document, "BayesianSampling_custom_beta")
+
+  # PPD bars explicitly anchor y2 at datum 0 with zero = TRUE
+  ppd_spec <- .find_node(res$document$nodes, "ppdPlot")$spec
+  bar_ly <- Filter(function(ly) identical(ly$mark$type, "bar"), unclass(ppd_spec$layer))[[1L]]
+  expect_identical(bar_ly$encoding$y2$datum, 0)
+  expect_true(isTRUE(bar_ly$encoding$y$scale$zero))
+  expect_equal(as.numeric(bar_ly$encoding$y$scale$domain[[1L]]), 0.0)
+
+  # AQL aligned to right of its vertical line (align="left", dx > 0) across all 3 plots
+  for (pid in c("distPlotPrior", "distPlotPosterior", "ppdPlot")) {
+    sp <- .find_node(res$document$nodes, pid)$spec
+    lbls <- extract_label_marks(sp)
+    expect_true(all(c("AQL", "RQL") %in% names(lbls)), info = pid)
+    expect_identical(lbls[["AQL"]]$mark$align, "left")
+    expect_gt(as.numeric(lbls[["AQL"]]$mark$dx), 0)
+    expect_identical(lbls[["RQL"]]$mark$align, "left")
+    expect_gt(as.numeric(lbls[["RQL"]]$mark$dx), 0)
+  }
+
+  # 2. Right-edge RQL (0.96) flips to align="right", dx < 0; AQL (0.80) stays align="right"
+  res_hi <- jaspNg::jasp_test_run(
+    BayesianSampling,
+    options = list(
+      planningAcceptableQualityLevel = 0.80,
+      planningRejectableQualityLevel = 0.96,
+      planningPriorDistribution = "uniform",
+      planningPriorPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(res_hi$document)
+  .record_doc_plots(res_hi$document, "BayesianSampling_right_edge")
+  hi_lbls <- extract_label_marks(.find_node(res_hi$document$nodes, "distPlotPrior")$spec)
+  expect_identical(hi_lbls[["AQL"]]$mark$align, "right")
+  expect_lt(as.numeric(hi_lbls[["AQL"]]$mark$dx), 0)
+  expect_identical(hi_lbls[["RQL"]]$mark$align, "right")
+  expect_lt(as.numeric(hi_lbls[["RQL"]]$mark$dx), 0)
+
+  # 3. Tight gap (AQL=0.05, RQL=0.10) vertically staggers RQL below AQL
+  res_tight <- jaspNg::jasp_test_run(
+    BayesianSampling,
+    options = list(
+      planningAcceptableQualityLevel = 0.05,
+      planningRejectableQualityLevel = 0.10,
+      planningPriorDistribution = "uniform",
+      planningPriorPlot = TRUE
+    )
+  )
+  jaspNg::expect_valid_document(res_tight$document)
+  .record_doc_plots(res_tight$document, "BayesianSampling_tight_gap")
+  tight_lbls <- extract_label_marks(.find_node(res_tight$document$nodes, "distPlotPrior")$spec)
+  expect_identical(tight_lbls[["AQL"]]$mark$align, "left")
+  expect_lt(as.numeric(tight_lbls[["RQL"]]$row$y), as.numeric(tight_lbls[["AQL"]]$row$y))
+})
+
 # ══════════════════════════════════════════════════════════════════════════════
 # LAYER 1 & 3 — BayesianSSMforAS Real Precompiled Stan Fit + D11 Hygiene
 # ══════════════════════════════════════════════════════════════════════════════
@@ -927,6 +1024,14 @@ for (const it of items) {
       if (legs.length < 1) {
         errs++;
         console.error("MISSING LEGEND", it.analysis, it.id);
+      }
+    }
+    if (it.id === "ppdPlot") {
+      const barMark = (compiled.spec.marks || []).find(m => Array.isArray(m.style) && m.style.includes("bar"));
+      const upd = barMark?.encode?.update || {};
+      if (!upd.y || !upd.y2 || upd.yc) {
+        errs++;
+        console.error("UNANCHORED PPD BAR", it.analysis, JSON.stringify(upd));
       }
     }
   } catch (e) {

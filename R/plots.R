@@ -282,7 +282,23 @@
                                   width = 500L, height = 380L) {
   d_arr <- as.numeric(d_tot)
   p_arr <- as.numeric(pmf)
-  x_dom <- if (length(d_arr) > 0L) c(min(d_arr) - 0.5, max(d_arr) + 0.5) else c(-0.5, 1.5)
+  if (length(d_arr) > 0L) {
+    x_min <- min(d_arr)
+    x_max <- max(d_arr)
+    x_lo_raw <- if (x_min == 0) {
+      -0.5
+    } else if (x_min > 0 && x_min <= max(20, 0.25 * x_max)) {
+      0.0
+    } else {
+      x_min - 0.5
+    }
+    x_brks <- as.numeric(jaspGraphsNg::jg_pretty_breaks(max(0.0, x_lo_raw), x_max + 0.5, n = 8L))
+    x_brks <- x_brks[is.finite(x_brks)]
+    x_hi_dom <- if (length(x_brks) > 0L) max(x_max + 0.5, max(x_brks)) else x_max + 0.5
+    x_dom <- c(x_lo_raw, x_hi_dom)
+  } else {
+    x_dom <- c(-0.5, 1.5)
+  }
 
   df <- data.frame(
     d_tot   = d_arr,
